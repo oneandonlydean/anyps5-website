@@ -2,7 +2,8 @@
 # The bot's cutover from the old gh-discord-roles Worker to production, in the one order that keeps every linked
 # member: see "Going live" in the README. Run from the repository root once production has its other secrets:
 #   bash worker/rekey/cutover.sh
-# The new key and the one-time password live only in this script's variables; they are never printed or saved.
+# The new key and the one-time password are never printed. The key is also saved, owner-only, in
+# ~/.config/anyps5/production.env (or $ANYPS5_SECRETS); the password isn't kept.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -26,6 +27,14 @@ fi
 
 key=$(openssl rand -base64 32)
 password=$(openssl rand -hex 24)
+
+# Kept locally (owner-only) so this key can't be lost the way the old one was. Back the file up somewhere safe.
+SAVED="${ANYPS5_SECRETS:-$HOME/.config/anyps5/production.env}"
+mkdir -p "$(dirname "$SAVED")" && chmod 700 "$(dirname "$SAVED")"
+touch "$SAVED" && chmod 600 "$SAVED"
+sed -i '/^TOKEN_KEY=/d' "$SAVED"
+printf 'TOKEN_KEY=%s\n' "$key" >> "$SAVED"
+echo "The new key is saved in $SAVED."
 
 step "1. Giving the old Worker the new key and a one-time password"
 printf '%s' "$key" | wrangler secret put NEW_TOKEN_KEY --name "$OLD" >/dev/null
