@@ -265,8 +265,20 @@ export const COMMANDS = [
   { name: "unwarn", description: "Take back a warning or timeout, so it no longer counts", options: [opt(T.int, "case", "The case number, from /warnings", true, { min_value: 1 })], ...allowed(PERM.moderate), ...guildOnly },
   {
     name: "purge",
-    description: "Delete recent messages in this channel",
-    options: [opt(T.int, "count", "How many, up to 100", true, { min_value: 1, max_value: 100 }), opt(T.user, "user", "Only this member's messages")],
+    description: "Delete this channel's latest messages, or one member's across the server",
+    options: [
+      opt(T.int, "count", "How many of this channel's latest messages, up to 100", false, { min_value: 1, max_value: 100 }),
+      opt(T.user, "user", "Only this member's (pick them, or paste an ID). With no count: theirs in every channel"),
+      opt(T.int, "within", "With a user and no count: how far back (defaults to 24 hours)", false, {
+        choices: [
+          ["1 hour", 1],
+          ["6 hours", 6],
+          ["24 hours", 24],
+          ["3 days", 72],
+          ["7 days", 168],
+        ].map(([name, value]) => ({ name, value })),
+      }),
+    ],
     ...allowed(PERM.messages),
     ...guildOnly,
   },

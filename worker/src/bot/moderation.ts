@@ -33,6 +33,8 @@ const MAX_TIMEOUT = 28 * 86400;
 const BULK_AGE_MS = 14 * 86400_000 - 60_000;
 const LOCKED = P.SEND_MESSAGES | P.SEND_MESSAGES_IN_THREADS | P.CREATE_PUBLIC_THREADS | P.CREATE_PRIVATE_THREADS;
 const WARNINGS_SHOWN = 15;
+/** How far back /purge clears a member's messages across the server, unless told otherwise. */
+const PURGE_HOURS = 24;
 
 /** Discord's snowflake ids carry their creation time. */
 const createdAt = (id: string) => Number(BigInt(id) >> 22n) + 1420070400000;
@@ -162,10 +164,18 @@ async function unwarn(env: Env, guild: string, options: Option[]): Promise<Respo
   return privately(`Took back ${c.action === "warn" ? "warning" : "timeout"} ${number} for <@${c.user_id}>: it no longer counts toward automod's warning, timeout, ban ladder.${lift}`);
 }
 
+/**
+ * /purge with a count clears this channel's latest messages (only the member's, with a user). With only a user it clears
+ * theirs in every channel, from what the gateway saw: it keeps a week of messages, and its queue does the deleting, so
+ * a big clean-up never runs into the 3 seconds Discord gives a reply.
+ */
 async function purge(bot: Bot, i: Interaction, options: Option[]): Promise<Response> {
   const channel = i.channel_id!;
-  const count = Math.min(100, Math.max(1, Number(value(options, "count") ?? 0)));
   const from = String(value(options, "user") ?? "");
+  if (value(options, "count") === undefined) {
+    return from ? purgeEverywhere(bot, i, from, options) : privately("Give a count to clear this channel, or a member to clear their messages across the server.");
+  }
+  const count = Math.min(100, Math.max(1, Number(value(options, "count"))));
   const res = await bot.call("discord messages", "GET", `/channels/${channel}/messages?limit=100`);
   if (!res.ok) {
     await res.body?.cancel();
@@ -185,6 +195,19 @@ async function purge(bot: Bot, i: Interaction, options: Option[]): Promise<Respo
   if (status >= 300) return privately(refused(status, "delete messages here"));
   return privately(
     `Deleted ${young.length} message${young.length === 1 ? "" : "s"}${from ? ` from <@${from}>` : ""}.${old ? ` ${old} older than 14 days were left, since Discord won't bulk delete them.` : ""} Pinned messages are never deleted.`,
+  );
+}
+
+async function purgeEverywhere(bot: Bot, i: Interaction, from: string, options: Option[]): Promise<Response> {
+  const gateway = bot.env.GATEWAY;
+  if (!gateway) return privately("Clearing a member's messages across the server needs the bot's live connection, which doesn't run here. Add a count to clear this channel.");
+  const hours = Number(value(options, "within") ?? PURGE_HOURS);
+  const span = formatDuration(hours * 3600);
+  const since = Math.floor(Date.now() / 1000) - hours * 3600;
+  const { messages, channels } = await gateway.getByName("gateway").purge(i.guild_id!, from, since, `Purge by ${i.member!.user.username}`);
+  if (!messages) return privately(`I haven't seen any messages from <@${from}> in the last ${span}. Add a count to clear their recent ones in this channel instead.`);
+  return privately(
+    `Deleting ${messages} message${messages === 1 ? "" : "s"} from <@${from}> in ${channels} channel${channels === 1 ? "" : "s"}, from the last ${span}. A big clean-up takes a minute or so.`,
   );
 }
 

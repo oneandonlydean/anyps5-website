@@ -29,7 +29,9 @@ export type Job =
       minutes: number;
     }
   | { kind: "ban"; guild: string; user: User; banned: boolean }
-  | { kind: "sticky"; channel: string };
+  | { kind: "sticky"; channel: string }
+  /** Deletes up to 100 messages in one channel, for /purge across the server. */
+  | { kind: "purge"; channel: string; messages: string[]; reason: string };
 
 export interface GuildState {
   id: string;
@@ -75,6 +77,8 @@ export interface World {
   guild(guild: string): GuildState | undefined;
   message(id: string): CachedMessage | undefined;
   saveMessage(m: CachedMessage): void;
+  /** Deleted messages are forgotten once logged, so a second /purge doesn't count them again. */
+  forgetMessages(ids: string[]): void;
   member(guild: string, user: string): KnownMember | undefined;
   saveMember(guild: string, user: string, member: KnownMember): void;
   forgetMember(guild: string, user: string): void;
@@ -304,6 +308,11 @@ function onEdit(world: World, m: MessageEvent): void {
 
 function onDelete(world: World, guild: string | undefined, channelId: string, ids: string[]): void {
   if (!guild) return;
+  logDeleted(world, guild, channelId, ids);
+  world.forgetMessages(ids);
+}
+
+function logDeleted(world: World, guild: string, channelId: string, ids: string[]): void {
   const channel = world.settings(guild)?.logs.messages;
   const known = ids.map((id) => world.message(id)).filter((m): m is CachedMessage => Boolean(m));
   if (!channel || !known.length) return;

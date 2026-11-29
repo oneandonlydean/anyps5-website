@@ -42,6 +42,7 @@ function makeWorld(settings: Partial<Settings> = {}) {
     member: (g, u) => members.get(`${g}:${u}`),
     saveMember: (g, u, m) => members.set(`${g}:${u}`, m),
     forgetMember: (g, u) => members.delete(`${g}:${u}`),
+    forgetMessages: (ids) => ids.forEach((id) => messages.delete(id)),
     enqueue: (job, delay) => jobs.push({ job, ...(delay ? { delay } : {}) }),
     recent: new Map(),
     removedByAutomod: new Map(),
@@ -135,6 +136,8 @@ it("logs edits and deletions with what the message said, and notes automod's del
   world.jobs.length = 0;
   handle(world, "MESSAGE_DELETE", { id: "e1", guild_id: "g1", channel_id: "general" });
   expect((world.jobs[0]!.job as any).message.embeds[0].description).toBe("**A message from <@u1> was deleted in <#general>**\nsecond");
+  // Logged once, then forgotten, so a second /purge doesn't count it again.
+  expect(world.message("e1")).toBeUndefined();
 
   world.jobs.length = 0;
   handle(world, "MESSAGE_CREATE", message("discord.gg/x", { id: "a1" }));

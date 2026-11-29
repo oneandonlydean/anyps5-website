@@ -42,6 +42,15 @@ export async function runJob(bot: Bot, job: Job): Promise<{ job: Job; delay: num
       check("discord delete", status);
       return [];
     }
+    case "purge": {
+      const [only] = job.messages;
+      const status =
+        job.messages.length === 1
+          ? await bot.status("discord delete", "DELETE", `/channels/${job.channel}/messages/${only}`, undefined, job.reason)
+          : await bot.status("discord bulk delete", "POST", `/channels/${job.channel}/messages/bulk-delete`, { messages: job.messages }, job.reason);
+      check("discord purge", status);
+      return [];
+    }
     case "role": {
       const status = await bot.status("discord member role", "PUT", `/guilds/${job.guild}/members/${job.user}/roles/${job.role}`, undefined, job.reason);
       check("discord member role", status);

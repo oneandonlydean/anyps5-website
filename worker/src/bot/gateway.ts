@@ -27,6 +27,8 @@ const FATAL = new Set([4004, 4010, 4011, 4012, 4013, 4014]);
 const FATAL_PAUSE_MS = 3600_000;
 const MESSAGE_DAYS = 7;
 const JOBS_PER_ALARM = 50;
+/** Discord bulk deletes up to 100 messages at a time. */
+const PURGE_BATCH = 100;
 const MAX_ATTEMPTS = 4;
 /** How often the rules are read again for automod; settings changes read them at once. */
 const RULES_EVERY_MS = 30 * 60_000;
@@ -86,6 +88,29 @@ export class Gateway extends DurableObject<Env> implements World {
     const silent = this.interval > 0 && Date.now() - this.lastAck > this.interval * 2 + 10_000;
     if (!this.ws || silent) await this.reconnect();
     return this.status();
+  }
+
+  /**
+   * /purge for one member across the server: queues deleting every message of theirs the gateway saw since then (it
+   * keeps the last week's), in batches of 100 per channel. Returns how many, and in how many channels.
+   */
+  async purge(guild: string, user: string, since: number, reason: string): Promise<{ messages: number; channels: number }> {
+    const rows = this.ctx.storage.sql
+      .exec<{ id: string; channel: string }>(
+        "SELECT id, json_extract(data, '$.channel_id') AS channel FROM messages WHERE created_at >= ? AND json_extract(data, '$.guild_id') = ? AND json_extract(data, '$.author_id') = ? ORDER BY id",
+        since,
+        guild,
+        user,
+      )
+      .toArray();
+    const byChannel = new Map<string, typeof rows>();
+    for (const r of rows) byChannel.set(r.channel, [...(byChannel.get(r.channel) ?? []), r]);
+    for (const [channel, messages] of byChannel) {
+      for (let at = 0; at < messages.length; at += PURGE_BATCH) {
+        this.enqueue({ kind: "purge", channel, messages: messages.slice(at, at + PURGE_BATCH).map((m) => m.id), reason });
+      }
+    }
+    return { messages: rows.length, channels: byChannel.size };
   }
 
   /** Settings changed: read them now, and the rules too when automod's settings changed. */
@@ -345,6 +370,10 @@ export class Gateway extends DurableObject<Env> implements World {
       JSON.stringify(m),
       m.created_at,
     );
+  }
+
+  forgetMessages(ids: string[]): void {
+    for (const id of ids) this.ctx.storage.sql.exec("DELETE FROM messages WHERE id = ?", id);
   }
 
   member(guild: string, user: string): KnownMember | undefined {

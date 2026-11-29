@@ -1,5 +1,7 @@
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, it } from "vitest";
+import type { Gateway } from "../src/bot/gateway";
 import { getSetting, setSetting } from "../src/bot/guild";
 import { interact, json, mockFetch } from "./helpers";
 
@@ -117,6 +119,46 @@ it("/purge bulk deletes recent messages, but not pinned or old ones", async () =
   expect(JSON.parse(calls[1]!.body)).toEqual({ messages: [young[0], young[1]] });
   expect((await interact(cmd("purge", [o("count", 10, 4), o("user", "u2", 6)]))).data.content).toContain("Deleted 1 message from <@u2>");
   expect(calls.at(-1)!.method).toBe("DELETE");
+});
+
+it("/purge with only a member deletes theirs in every channel, from the messages the gateway saw", async () => {
+  expect((await interact(cmd("purge"))).data.content).toBe("Give a count to clear this channel, or a member to clear their messages across the server.");
+  expect((await interact(cmd("purge", [o("user", "u1", 6)]))).data.content).toContain("I haven't seen any messages from <@u1> in the last 1 day.");
+
+  const now = Math.floor(Date.now() / 1000);
+  const saw = (id: string, channel: string, author: string, hoursAgo: number, guild = "g1") => ({
+    id,
+    guild_id: guild,
+    channel_id: channel,
+    author_id: author,
+    author_name: author,
+    content: "spam",
+    attachments: [],
+    created_at: now - hoursAgo * 3600,
+  });
+  const gateway = env.GATEWAY!.getByName("gateway");
+  await runInDurableObject(gateway, (g: Gateway) => {
+    for (const m of [saw("a1", "c1", "u1", 1), saw("a2", "c1", "u1", 2), saw("b1", "c2", "u1", 3), saw("old", "c1", "u1", 30), saw("other", "c1", "u2", 1), saw("away", "c1", "u1", 1, "g2")]) {
+      g.saveMessage(m);
+    }
+  });
+
+  const calls = mockFetch({ [`POST ${API}/channels/c1/messages/bulk-delete`]: ok, [`DELETE ${API}/channels/`]: ok });
+  expect((await interact(cmd("purge", [o("user", "u1", 6), o("within", 168, 4)]))).data.content).toBe(
+    "Deleting 4 messages from <@u1> in 2 channels, from the last 1 week. A big clean-up takes a minute or so.",
+  );
+  await runInDurableObject(gateway, async (g: Gateway, state) => {
+    await g.alarm();
+    expect(state.storage.sql.exec("SELECT COUNT(*) AS n FROM outbox").one().n).toBe(0);
+  });
+  const bulk = calls.find((c) => c.url.endsWith("/bulk-delete"))!;
+  expect(JSON.parse(bulk.body).messages.sort()).toEqual(["a1", "a2", "old"]);
+  expect(calls.filter((c) => c.method === "DELETE").map((c) => c.url)).toEqual([`${API}/channels/c2/messages/b1`]);
+
+  // The default looks back a day, so the 30-hour-old message is left out.
+  expect((await interact(cmd("purge", [o("user", "u1", 6)]))).data.content).toBe(
+    "Deleting 3 messages from <@u1> in 2 channels, from the last 1 day. A big clean-up takes a minute or so.",
+  );
 });
 
 it("/lock denies sending for @everyone, keeping the channel's other overrides, and /unlock undoes it", async () => {
