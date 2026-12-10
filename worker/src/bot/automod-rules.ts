@@ -149,12 +149,18 @@ const PIRACY: Term[] = [
 
 /** Files nobody may share. A game by itself isn't one ("give the game a try"); a game's files, download or PKG are. */
 const FILES = String.raw`(?:pkgs?|fpkgs?|dumps?|dumped games?|firmwares?|fw|keys|decryption keys?|prx|prxs|sflash|isos?|roms?|game files?|cracks?)`;
-const GAME_FILES = String.raw`(?:games?|gta ?(?:6|vi|six))\s+(?:pkgs?|files?|downloads?|dl|links?|isos?|dumps?|for\s+free|copy|copies)`;
+/** GTA by any number, or none: "gta", "gta 5", "gta-v", "gta vi". */
+/** With the leetspeak form's letters for 3, 4 and 5 (e, a, s), since that form reads "gta 5" as "gta s". */
+const GTA_NUMBER = String.raw`\s?-?(?:[3456]|iii|iv|vi|v|six|five|[eas])\b`;
+/** The number is part of the name, so "gta 5 to boot" is never read as "gta" followed by "5 to boot". */
+const GTA = String.raw`gta(?:${GTA_NUMBER}|(?!${GTA_NUMBER}))`;
+const GAME_FILES = String.raw`(?:games?|${GTA})\s+(?:pkgs?|files?|downloads?|dl|links?|isos?|dumps?|for\s+free|copy|copies)`;
 const WANTED = String.raw`(?:${GAME_FILES}|${FILES}|free\s+games?)`;
 /** Where to get these is rule 1; where to get the libraries or a firmware version isn't. */
-const FIND = String.raw`(?:${GAME_FILES}|pkgs?|fpkgs?|dumps?|dumped games?|keys|decryption keys?|prx|sflash|isos?|roms?|games?|gta ?(?:6|vi|six))`;
+const FIND = String.raw`(?:${GAME_FILES}|pkgs?|fpkgs?|dumps?|dumped games?|keys|decryption keys?|prx|sflash|isos?|roms?|games?|${GTA})`;
 const NOT_A_FILE = String.raw`(?!\s*(?:logs?|reports?|outputs?|errors?|screenshots?|json|crash|works?|working|runs?|running|progress|compat\w*|to|ids?|names?|titles?|lists?|of\s+my|from\s+my))`;
-const SKIP_ADJECTIVE = String.raw`(?:(?!crash|core|memory|log|shader|error|own)[\p{L}\p{N}]+\s+)?`;
+/** Up to two words between the verb and the file: "the astro bot pkg", "your gta 5 dump". */
+const SKIP_ADJECTIVE = String.raw`(?:(?!crash|core|memory|log|shader|error|own)[\p{L}\p{N}]+\s+){0,2}`;
 
 const PIRACY_PATTERNS: Pattern[] = [
   // "can you send me the gta 6 pkg", "share your dump pls", "dm me the firmware".
@@ -173,10 +179,10 @@ const PIRACY_PATTERNS: Pattern[] = [
   {
     label: "asking who has files",
     weight: 2,
-    re: /\b(?:anyone|any1|someone|somebody|who)\s+(?:has|have|got|can share|can send|selling)\s+(?:a|an|the)?\s*(?:[\p{L}\p{N}]+\s+){0,2}(?:pkgs?|fpkgs?|dumps?|torrents?|isos?|roms?|keys|firmware|prx|sflash|(?:pkg|dump|game|gta ?(?:6|vi))\s+(?:links?|downloads?|dl))\b(?!\s*(?:logs?|reports?|that|which|working|works|boots?|running|runs))/u,
+    re: new RegExp(String.raw`\b(?:anyone|any1|someone|somebody|who)\s+(?:has|have|got|can share|can send|selling)\s+(?:a|an|the)?\s*(?:[\p{L}\p{N}]+\s+){0,2}(?:pkgs?|fpkgs?|dumps?|torrents?|isos?|roms?|keys|firmware|prx|sflash|(?:pkg|dump|game|${GTA})\s+(?:links?|downloads?|dl))\b(?!\s*(?:logs?|reports?|that|which|working|works|boots?|running|runs))`, "u"),
   },
-  // "gta 6 pkg", "gta vi download", "gta 6 free pc download".
-  { label: "GTA 6 download", weight: 2, re: /\bgta\s?-?(?:6|vi|six)\b.{0,20}\b(?:pkgs?|fpkg|downloads?|dl|torrents?|cracks?|cracked|repacks?|leaked build|isos?|for free|pc download|apk)\b/u },
+  // "gta 6 pkg", "gta v download", "gta 6 free pc download".
+  { label: "GTA download", weight: 2, re: new RegExp(String.raw`\b${GTA}\b.{0,20}\b(?:pkgs?|fpkg|downloads?|dl|torrents?|cracks?|cracked|repacks?|leaked build|isos?|for free|pc download|apk)\b`, "u") },
 ];
 
 /** File hosts: a link to one plus any other sign is enough. */

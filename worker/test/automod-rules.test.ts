@@ -67,6 +67,12 @@ describe("piracy", () => {
     "fitgirl repack when",
     "send me your dump",
     "who has the gta 6 iso",
+    "where to download GTA files",
+    "where can i download gta v",
+    "where to get gta 5 pkg",
+    "gta-v pkg download",
+    "anyone got a gta 5 download link",
+    "where can i get the astro bot pkg",
   ])("catches %j", (text) => expect(filter(text)).toBe("piracy"));
 
   it.each([
@@ -81,6 +87,12 @@ describe("piracy", () => {
     "don't ask for pkg links here, it's against the rules",
     "send me the game report when it crashes",
     "how do i get the game to boot?",
+    "has anyone got gta 5 running?",
+    "how do i get gta 5 to boot?",
+    "where do i download the relinker?",
+    "gta v runs at 30 fps on my 6700 xt",
+    "send me your gta 5 crash logs",
+    "where can i find the gta 5 title id?",
   ])("leaves %j alone", (text) => expect(caught(text)).toBeUndefined());
 });
 
