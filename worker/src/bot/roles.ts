@@ -1,4 +1,4 @@
-import { log, now, type Env } from "./env";
+import { baseUrl, log, now, type Env } from "./env";
 import { reloadGateway } from "./settings";
 import {
   AUTOCOMPLETE_RESULT,
@@ -193,6 +193,24 @@ const LINKED_DESCRIPTION = [
   "Not at 5 yet? `/profile` shows your count. Come back and claim it once you're there.",
 ].join("\n");
 
+/** Screenshots of the three steps, served by the site (public/discord/). */
+const LINKED_SHOTS = ["linked-roles-1-menu.png", "linked-roles-2-pick.png", "linked-roles-3-connect.png"];
+
+/**
+ * The card, with the screenshots under it. Embeds that share a url show as one embed with an image gallery, so the
+ * first carries the text and each of the others only an image.
+ */
+export function linkedCard(env: Env, title: string, description: string): Record<string, unknown> {
+  const url = baseUrl(env);
+  const images = LINKED_SHOTS.map((file) => ({ url: `${url}/discord/${file}` }));
+  return {
+    embeds: [
+      { title, description, color: COLOR, url, image: images[0], footer: { text: "Discord asks each member to claim a linked role themselves." } },
+      ...images.slice(1).map((image) => ({ url, image })),
+    ],
+  };
+}
+
 const CANNOT_POST = "I can't post in that channel. Give the bot **View Channel**, **Send Messages** and **Embed Links** there.";
 
 export async function rolesCommand(env: Env, i: Interaction): Promise<Response> {
@@ -314,7 +332,7 @@ export async function rolesSubmit(env: Env, i: Interaction): Promise<Response> {
 
   if (kind === "linked") {
     const channel = rest[0]!;
-    const posted = await bot.post(channel, { embeds: [{ title, description, color: COLOR, footer: { text: "Discord asks each member to claim a linked role themselves." } }] });
+    const posted = await bot.post(channel, linkedCard(env, title, description));
     if ("status" in posted) return privately(CANNOT_POST);
     return privately(`Posted it in <#${channel}>. To change it, delete the message and run \`/roles linked\` again.`);
   }

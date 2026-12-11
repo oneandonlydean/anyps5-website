@@ -230,7 +230,11 @@ it("/roles linked posts how to claim a linked role, from a form filled in for yo
 
   const calls = mockFetch({ [`POST ${API}/channels/verify/messages`]: () => json({ id: "card" }) });
   expect((await interact(form("roles:linked:verify", { title: "Contributor role", description: "Claim it" }))).data.content).toContain("Posted it in <#verify>");
-  expect(JSON.parse(calls[0]!.body).embeds[0]).toMatchObject({ title: "Contributor role", description: "Claim it" });
+  const { embeds } = JSON.parse(calls[0]!.body);
+  expect(embeds[0]).toMatchObject({ title: "Contributor role", description: "Claim it" });
+  // The three screenshots, as one gallery: every embed shares the url.
+  expect(embeds.map((e: any) => e.image.url.split("/").pop())).toEqual(["linked-roles-1-menu.png", "linked-roles-2-pick.png", "linked-roles-3-connect.png"]);
+  expect(new Set(embeds.map((e: any) => e.url)).size).toBe(1);
   expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM role_panels").first("n")).toBe(0);
 });
 
