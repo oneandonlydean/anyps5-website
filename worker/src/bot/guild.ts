@@ -221,6 +221,8 @@ export interface LogChannels {
 /** What the bot announces (announce.ts), each kind posted by the bot in a channel chosen with /announce. */
 export type AnnounceKind = "merges" | "dev" | "releases" | "games" | "digest" | "libraries" | "weekly";
 export type AnnounceChannels = Partial<Record<AnnounceKind, string>>;
+/** The role an announcement pings, per kind, set with /announce ping. */
+export type AnnouncePings = Partial<Record<AnnounceKind, string>>;
 
 export interface Welcome {
   join?: { channel: string; message: string };
@@ -272,6 +274,7 @@ export interface Votes {
 export interface Settings {
   logs: LogChannels;
   announce: AnnounceChannels;
+  pings: AnnouncePings;
   welcome: Welcome;
   autoroles: string[];
   automod: Automod;
@@ -281,6 +284,7 @@ export interface Settings {
 export const DEFAULTS: Settings = {
   logs: {},
   announce: {},
+  pings: {},
   welcome: {},
   autoroles: [],
   automod: { filters: {}, words: [], allowedLinks: [], ignoredChannels: [], ignoredRoles: [], timeoutMinutes: 1440 },

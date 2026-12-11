@@ -173,6 +173,27 @@ it("posts each finished day's progress summary once, never today's", async () =>
   expect(posts(calls, "progress").map((p) => p.embeds[0].title)).toEqual(["Progress on 2026-10-01: 100 changes merged"]);
 });
 
+it("pings the role picked with /announce ping, once for several entries, and nobody else", async () => {
+  await setCursor(T0);
+  let xml = feed(["stage:a:Menus", "A reaches Menus"]);
+  const calls = mockFetch({ [PULLS]: () => pulls([]), [CHANNEL_POST]: () => new Response(null, { status: 204 }) });
+  await announceTo({ games: "games", digest: "daily" });
+  await setSetting(env, "g0", "pings", { games: "fans", weekly: "weekly-fans" });
+  const e = withEnv({ ASSETS: { fetch: async () => new Response(xml) } as unknown as Fetcher });
+  await runCron(e, EVERYTHING);
+  xml = feed(["stage:c:Ingame", "C reaches Ingame"], ["stage:b:Ingame", "B reaches Ingame"], ["stage:a:Menus", "A reaches Menus"]);
+  await runCron(e, EVERYTHING);
+  const [first, second] = posts(calls, "games");
+  expect(first).toMatchObject({ content: "<@&fans>", allowed_mentions: { parse: [], roles: ["fans"] } });
+  expect(second.content).toBeUndefined();
+  expect(second.allowed_mentions).toEqual({ parse: [] });
+
+  // The weekly summary goes with the daily one, but pings only its own role.
+  const ctx = await makeCtx(env);
+  expect(await targets(ctx, "weekly")).toEqual([{ channel: "daily", role: "weekly-fans" }]);
+  expect(await targets(ctx, "digest")).toEqual([{ channel: "daily" }]);
+});
+
 it("posts feed entries one by one, so a failure partway through never repeats the earlier ones", async () => {
   await setCursor(T0);
   let xml = feed(["stage:a:Menus", "A reaches Menus"]);
@@ -317,8 +338,8 @@ it("sends a kind without a channel where it falls back to, and posts nothing wit
   await announceTo({ digest: "daily" });
   await setSetting(env, "g1", "announce", { digest: "daily", releases: "news" });
   const ctx = await makeCtx(env);
-  expect(await targets(ctx, "weekly")).toEqual(["daily"]);
-  expect(await targets(ctx, "releases")).toEqual(["news"]);
+  expect(await targets(ctx, "weekly")).toEqual([{ channel: "daily" }]);
+  expect(await targets(ctx, "releases")).toEqual([{ channel: "news" }]);
   expect(await targets(ctx, "games")).toEqual([]);
 });
 

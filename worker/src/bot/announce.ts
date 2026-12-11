@@ -2,7 +2,7 @@ import { AREA_LABEL, classify, typeLabel, type ClassifiedMerge, type MergeArea }
 import * as discord from "./discord";
 import { baseUrl, log, type Ctx, type Env } from "./env";
 import * as github from "./github";
-import type { AnnounceChannels, AnnounceKind } from "./guild";
+import type { AnnounceChannels, AnnounceKind, AnnouncePings } from "./guild";
 import { siteData } from "./site-data";
 import { releaseMessage, weekFigures, weekMessage, weekOf, type WeekFigures } from "./summaries";
 
@@ -28,24 +28,50 @@ export const ANNOUNCE_KINDS: Record<AnnounceKind, string> = {
 /** A kind without a channel of its own goes with this one. */
 export const ANNOUNCE_FALLBACK: Partial<Record<AnnounceKind, AnnounceKind>> = { weekly: "digest" };
 
+/** A channel an announcement goes to, and the role it pings there, if the server picked one. */
+export interface Target {
+  channel: string;
+  role?: string;
+}
+
 /** The channels a kind is posted in, one per server that picked one. Empty means it isn't announced. */
-export async function targets(ctx: Ctx, kind: AnnounceKind): Promise<string[]> {
-  const { results } = await ctx.env.DB.prepare("SELECT value FROM guild_settings WHERE key = 'announce'").all<{ value: string }>();
+export async function targets(ctx: Ctx, kind: AnnounceKind): Promise<Target[]> {
+  const { results } = await ctx.env.DB.prepare("SELECT guild_id, key, value FROM guild_settings WHERE key IN ('announce', 'pings')").all<{
+    guild_id: string;
+    key: string;
+    value: string;
+  }>();
   const fallback = ANNOUNCE_FALLBACK[kind];
-  const channels = results
-    .map((r) => JSON.parse(r.value) as AnnounceChannels)
-    .map((a) => a[kind] ?? (fallback ? a[fallback] : undefined))
-    .filter((c): c is string => Boolean(c));
-  return [...new Set(channels)];
+  const pings = new Map(results.filter((r) => r.key === "pings").map((r) => [r.guild_id, JSON.parse(r.value) as AnnouncePings]));
+  const out = new Map<string, Target>();
+  for (const r of results) {
+    if (r.key !== "announce") continue;
+    const a = JSON.parse(r.value) as AnnounceChannels;
+    const channel = a[kind] ?? (fallback ? a[fallback] : undefined);
+    const role = pings.get(r.guild_id)?.[kind];
+    if (channel && !out.has(channel)) out.set(channel, { channel, ...(role ? { role } : {}) });
+  }
+  return [...out.values()];
+}
+
+/** The message with the target's role pinged above it; nothing else in it can ping. */
+function withPing(message: Record<string, unknown>, role: string | undefined): Record<string, unknown> {
+  if (!role) return message;
+  const allowed = (message.allowed_mentions ?? {}) as Record<string, unknown>;
+  return {
+    ...message,
+    content: [`<@&${role}>`, message.content].filter(Boolean).join(" "),
+    allowed_mentions: { ...allowed, parse: [], roles: [role] },
+  };
 }
 
 /**
  * Posts one announcement in every channel it goes to. A channel the bot can't post in is logged and skipped; any other
  * failure throws, and the caller retries on the next run.
  */
-async function post(ctx: Ctx, kind: AnnounceKind, channels: string[], message: Record<string, unknown>): Promise<void> {
-  for (const channel of channels) {
-    const status = await discord.postChannel(ctx, `discord ${kind} post`, channel, message);
+async function post(ctx: Ctx, kind: AnnounceKind, to: Target[], message: Record<string, unknown>, ping = true): Promise<void> {
+  for (const { channel, role } of to) {
+    const status = await discord.postChannel(ctx, `discord ${kind} post`, channel, withPing(message, ping ? role : undefined));
     if (status === 403 || status === 404) log("announce_channel_unusable", { kind, channel, status });
   }
 }
@@ -187,10 +213,17 @@ async function announceFeed(ctx: Ctx, bridge: FeedBridge): Promise<void> {
     await remember();
     return;
   }
-  for (const entry of fresh) {
-    await post(ctx, bridge.kind, to, {
-      embeds: [{ title: entry.title.slice(0, 256), url: entry.url, description: entry.summary.slice(0, 2000) || undefined, color: bridge.color, timestamp: entry.updated || undefined }],
-    });
+  // Several entries at once ping only once, on the first.
+  for (const [index, entry] of fresh.entries()) {
+    await post(
+      ctx,
+      bridge.kind,
+      to,
+      {
+        embeds: [{ title: entry.title.slice(0, 256), url: entry.url, description: entry.summary.slice(0, 2000) || undefined, color: bridge.color, timestamp: entry.updated || undefined }],
+      },
+      index === 0,
+    );
     seen.add(entry.id);
     await remember();
     log("feed_entry_announced", { feed: bridge.path, id: entry.id });

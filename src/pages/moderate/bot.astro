@@ -144,7 +144,7 @@ const NOTES: Record<string, Note> = {
     group: "admin",
     reply: "text",
     live: true,
-    text: "Picks the channel for each kind of announcement, which the bot then posts itself: merges (features, fixes and speed-ups), other merges (tests, docs, tooling), new releases, games reaching a new stage (members who /follow a game get a direct message with it), the daily and weekly summaries, and library milestones. Without a channel of their own, the weekly summary goes with the daily one and library milestones come in it. A kind no server has picked a channel for uses its webhook from before /announce, if one is set.",
+    text: "Picks the channel for each kind of announcement, which the bot then posts itself: merges (features, fixes and speed-ups), other merges (tests, docs, tooling), new releases, games reaching a new stage (members who /follow a game get a direct message with it), the daily and weekly summaries, and library milestones. Without a channel of their own, the weekly summary goes with the daily one and library milestones come in it. Ping makes a kind of announcement ping a role, such as one members pick from a role panel; several posts at once ping only once.",
   },
   welcome: { group: "admin", reply: "text", live: true, text: "Welcome and goodbye messages, written in a form. {user} mentions them, {username} and {server} are names, {count} is the member count. Members who must accept the rules are welcomed once they do." },
   autorole: { group: "admin", reply: "text", live: true, text: "Roles every new member gets on joining, or on accepting the rules. Up to 10." },

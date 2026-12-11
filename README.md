@@ -105,7 +105,7 @@ Every command answers only the person who ran it, except `/faq`, `/rules` and `/
 | `/roles create\|add\|remove\|edit\|delete\|list\|linked` | Panels where members pick their own roles | Admins |
 | `/tags add\|edit\|delete\|list` | Manage the saved replies /tag posts | Manage Messages |
 | `/logs set\|off\|show` | Where the bot logs what happens in the server | Admins |
-| `/announce set\|off\|show` | Where the bot posts merges, releases, game news and summaries | Admins |
+| `/announce set\|off\|ping\|show` | Where the bot posts merges, releases, game news and summaries, and the role each one pings | Admins |
 | `/welcome join\|leave\|off\|show` | Messages for members joining and leaving | Admins |
 | `/autorole add\|remove\|list` | Roles every new member gets | Admins |
 | `/automod filter\|words\|links\|ignore\|setup\|rules\|test\|honeypot\|timeout\|show` | Catch spam, links, invites and blocked words | Admins |

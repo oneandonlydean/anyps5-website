@@ -426,7 +426,21 @@ export const COMMANDS = [
           ],
         }),
       ]),
-      sub("show", "Where each kind of announcement goes"),
+      subWith("ping", "Ping a role with one kind of announcement", [
+        opt(T.string, "type", "Which announcements", true, {
+          choices: [
+            { name: "Merges: features, fixes and speed-ups", value: "merges" },
+            { name: "Other merges: tests, docs and tooling", value: "dev" },
+            { name: "New releases", value: "releases" },
+            { name: "Games reaching a new stage", value: "games" },
+            { name: "Daily summary", value: "digest" },
+            { name: "Library milestones", value: "libraries" },
+            { name: "Weekly summary", value: "weekly" },
+          ],
+        }),
+        opt(T.role, "role", "The role to ping (leave out to stop pinging)", false),
+      ]),
+      sub("show", "Where each kind of announcement goes, and who it pings"),
     ],
     ...adminOnly,
     ...guildOnly,

@@ -273,6 +273,11 @@ it("/announce picks the channel for each kind of announcement", async () => {
   expect(shown).toContain("**Library milestones:** in the daily summary");
   await interact(sub("announce", "off", [o("type", "releases")]));
   expect(await getSetting(env, "g1", "announce")).toEqual({ digest: "daily" });
+
+  expect((await interact(sub("announce", "ping", [o("type", "digest"), o("role", "fans", 8)]))).data.content).toContain("**Daily summary** now ping <@&fans>.");
+  expect((await interact(sub("announce", "show"))).data.content).toContain("**Daily summary:** <#daily>, pinging <@&fans>");
+  expect((await interact(sub("announce", "ping", [o("type", "digest")]))).data.content).toContain("no longer ping anyone");
+  expect(await getSetting(env, "g1", "pings")).toEqual({});
 });
 
 it("/logs, /autorole, /automod and /welcome save the server's settings", async () => {

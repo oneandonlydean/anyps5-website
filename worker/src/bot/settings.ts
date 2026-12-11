@@ -162,6 +162,21 @@ export async function settingsCommand(env: Env, i: Interaction): Promise<Respons
       await setSetting(env, guild, "announce", channels);
       return privately(`Stopped posting ${ANNOUNCE_KINDS[kind].toLowerCase()}.`);
     }
+    const pings = await getSetting(env, guild, "pings");
+    if (name === "ping") {
+      const role = value(options, "role");
+      if (!role) {
+        delete pings[kind];
+        await setSetting(env, guild, "pings", pings);
+        return privately(`**${ANNOUNCE_KINDS[kind]}** no longer ping anyone.`);
+      }
+      if (String(role) === guild) return privately("Pick a role, not @everyone.");
+      await setSetting(env, guild, "pings", { ...pings, [kind]: String(role) });
+      const where = channels[kind] ?? (ANNOUNCE_FALLBACK[kind] ? channels[ANNOUNCE_FALLBACK[kind]!] : undefined);
+      return privately(
+        `**${ANNOUNCE_KINDS[kind]}** now ping <@&${role}>.${where ? "" : " They have no channel yet: pick one with `/announce set`."} The bot needs **Mention @everyone, @here and All Roles**, or the role set to be mentionable.`,
+      );
+    }
     return privately(
       (Object.keys(ANNOUNCE_KINDS) as AnnounceKind[])
         .map((k) => {
@@ -173,7 +188,7 @@ export async function settingsCommand(env: Env, i: Interaction): Promise<Respons
               : k === "libraries" && channels.digest
                 ? "in the daily summary"
                 : "off";
-          return `**${ANNOUNCE_KINDS[k]}:** ${where}`;
+          return `**${ANNOUNCE_KINDS[k]}:** ${where}${pings[k] && where !== "off" && where !== "in the daily summary" ? `, pinging <@&${pings[k]}>` : ""}`;
         })
         .join("\n"),
     );
