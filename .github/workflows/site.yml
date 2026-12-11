@@ -4,7 +4,9 @@ name: Update site
 # (demo.anyps5.gg) is staging now, deployed by hand with `npm run deploy:demo`.
 #
 # - push to main: this site's code changed.
-# - repository_dispatch (upstream-updated): upstream pinged after a merge or release (see README).
+# - workflow_dispatch: by hand, or from the site's Worker (site-data-changed after an upload, a maintainer action or an
+#   upstream change; scheduled-check every SITE_REFRESH_MINUTES). repository_dispatch takes the same events from older
+#   Workers.
 # - hourly: a cheap check of what the site shows from upstream (latest release, published library progress,
 #   the shader recompiler and GPU driver source, the bring-up discussions); it builds only if any of them changed.
 #   The live Worker also asks for this check every SITE_REFRESH_MINUTES, since GitHub's schedule runs late.
@@ -22,7 +24,19 @@ on:
   schedule:
     - cron: "23 * * * *"
     - cron: "41 4 * * *"
+  # Started by hand, or by the site's Worker with a token that may only start workflows ("Actions: write"): it can't
+  # push code or read secrets, unlike the "Contents: write" a repository_dispatch needs.
   workflow_dispatch:
+    inputs:
+      event:
+        description: "Why: manual builds always; scheduled-check builds only if something changed"
+        type: choice
+        options: [manual, site-data-changed, scheduled-check]
+        default: manual
+      reason:
+        description: What changed (for the run's log)
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -64,7 +78,7 @@ jobs:
 
       - name: Skip if nothing changed since the last deploy
         id: seen
-        if: (github.event_name == 'schedule' && github.event.schedule != env.DAILY) || github.event.action == 'scheduled-check'
+        if: (github.event_name == 'schedule' && github.event.schedule != env.DAILY) || github.event.action == 'scheduled-check' || inputs.event == 'scheduled-check'
         uses: actions/cache/restore@v4
         with:
           path: .deployed

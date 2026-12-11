@@ -122,7 +122,7 @@ anyps5.gg deploys itself from `main` (see above); a push to `main` is a release.
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SGDB_API_KEY` | GitHub secrets | Deploying ("Edit Cloudflare Workers", plus "D1: Edit" to apply migrations); SteamGridDB art |
 | `SITE_URL` | GitHub variable | The live site's address |
 | `SITE_GITHUB_CLIENT_ID`, `SITE_GITHUB_CLIENT_SECRET` | Worker secrets | Sign-in (an OAuth app with the callback `https://<site>/auth/github/callback`) |
-| `SITE_DISPATCH_TOKEN` | Worker secret | Rebuilds after uploads and upstream changes (a fine-grained token with "Contents: read and write" on this repository) |
+| `SITE_DISPATCH_TOKEN` | Worker secret | Rebuilds after uploads and upstream changes by starting the Update site workflow (a fine-grained token with only "Actions: read and write" on this repository; it can't push code or read secrets) |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_BOT_TOKEN`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_TOKEN`, `TOKEN_KEY` | Worker secrets, production | The bot |
 
 `bash scripts/secrets.sh NAME...` sets production secrets without showing them, and keeps a copy in `~/.config/anyps5/production.env`.

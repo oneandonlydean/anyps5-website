@@ -112,7 +112,7 @@ it("reads the site's Atom feeds", () => {
   ]);
 });
 
-const DISPATCH = "POST https://api.github.com/repos/acme/site/dispatches";
+const DISPATCH = "POST https://api.github.com/repos/acme/site/actions/workflows/site.yml/dispatches";
 const dispatches = (calls: { url: string; body: string }[]) => calls.filter((c) => c.url.endsWith("/dispatches"));
 const rebuilding = (extra: Partial<Env> = {}) => withEnv({ SITE_DISPATCH_TOKEN: "dispatch", SITE_REPO: "acme/site", ...extra });
 
@@ -129,7 +129,7 @@ it("rebuilds the site after a user-facing merge, but not after a test-only one",
   });
   await runCron(rebuilding(), POLL_ONLY);
   expect(dispatches(calls)).toHaveLength(1);
-  expect(JSON.parse(dispatches(calls)[0]!.body)).toMatchObject({ event_type: "site-data-changed", client_payload: { reason: "merge" } });
+  expect(JSON.parse(dispatches(calls)[0]!.body)).toMatchObject({ ref: "main", inputs: { event: "site-data-changed", reason: "merge" } });
 });
 
 it("rebuilds the site when Game bring-up discussions change, after first recording where they are", async () => {

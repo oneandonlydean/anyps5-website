@@ -27,13 +27,17 @@ export async function requestRebuild(env: Env, reason: string): Promise<void> {
   } else await setKv(db, "rebuild_pending", reason);
 }
 
-function dispatch(env: Env, eventType: string, reason: string): Promise<Response> {
-  return fetch(`https://api.github.com/repos/${env.SITE_REPO}/dispatches`, {
+/**
+ * Starts the site's "Update site" workflow (.github/workflows/site.yml) on main. This needs only a token with
+ * "Actions: read and write" on the site repository, which can start workflows but can't push code or read secrets.
+ */
+function dispatch(env: Env, event: "site-data-changed" | "scheduled-check", reason: string): Promise<Response> {
+  return fetch(`https://api.github.com/repos/${env.SITE_REPO}/actions/workflows/site.yml/dispatches`, {
     method: "POST",
     headers: { authorization: `Bearer ${env.SITE_DISPATCH_TOKEN}`, accept: "application/vnd.github+json", "user-agent": "anyps5-website" },
-    body: JSON.stringify({ event_type: eventType, client_payload: { reason } }),
+    body: JSON.stringify({ ref: "main", inputs: { event, reason: reason.slice(0, 200) } }),
   }).then((res) => {
-    log("rebuild_requested", { event: eventType, reason, status: res.status });
+    log("rebuild_requested", { event, reason, status: res.status });
     return res;
   });
 }

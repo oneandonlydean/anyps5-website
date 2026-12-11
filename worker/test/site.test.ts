@@ -200,7 +200,7 @@ it("lets maintainers approve, hide and block, logs it, and keeps others out", as
 
 it("asks the site repository to rebuild after an upload, at most once every two minutes", async () => {
   const cookie = await signIn("tester", 42);
-  const calls = mockFetch({ "POST https://api.github.com/repos/acme/site/dispatches": () => new Response(null, { status: 204 }) });
+  const calls = mockFetch({ "POST https://api.github.com/repos/acme/site/actions/workflows/site.yml/dispatches": () => new Response(null, { status: 204 }) });
   const e = { ...env, SITE_DISPATCH_TOKEN: "dispatch-token", SITE_REPO: "acme/site" };
   const send = (_generated: string) =>
     worker.fetch!(
@@ -213,14 +213,14 @@ it("asks the site repository to rebuild after an upload, at most once every two 
   expect((await send(new Date(Date.now() - 5000).toISOString())).status).toBe(201);
   await new Promise((r) => setTimeout(r, 20));
   expect(calls.filter((c) => c.url.endsWith("/dispatches"))).toHaveLength(1);
-  expect(JSON.parse(calls[0]!.body)).toMatchObject({ event_type: "site-data-changed" });
+  expect(JSON.parse(calls[0]!.body)).toMatchObject({ ref: "main", inputs: { event: "site-data-changed" } });
 });
 
 it("asks the site repository to check upstream every SITE_REFRESH_MINUTES, and sends held-back rebuilds, without the bot", async () => {
-  const calls = mockFetch({ "POST https://api.github.com/repos/acme/site/dispatches": () => new Response(null, { status: 204 }) });
+  const calls = mockFetch({ "POST https://api.github.com/repos/acme/site/actions/workflows/site.yml/dispatches": () => new Response(null, { status: 204 }) });
   const e = { ...env, SITE_DISPATCH_TOKEN: "dispatch-token", SITE_REPO: "acme/site", SITE_REFRESH_MINUTES: "30", TOKEN_KEY: undefined };
   const tick = (iso: string) => worker.scheduled!({ scheduledTime: Date.parse(iso), cron: "* * * * *", noRetry() {} } as ScheduledController, e as any);
-  const sent = () => calls.filter((c) => c.url.endsWith("/dispatches")).map((c) => JSON.parse(c.body).event_type);
+  const sent = () => calls.filter((c) => c.url.endsWith("/dispatches")).map((c) => JSON.parse(c.body).inputs.event);
 
   await tick("2026-11-01T10:30:00Z");
   await tick("2026-11-01T10:31:00Z");
@@ -259,6 +259,21 @@ it("takes how far the tester got past frames on screen, only for a run that pres
   expect(exported.uploads.find((u) => u.id === id)).toMatchObject({ stage: "Ingame", stated: "Ingame" });
 });
 
+it("needs the uploader to say how far a run that presented frames got, assuming nothing", async () => {
+  const cookie = await signIn("tester", 42);
+  const unsaid = await postWithBench("/api/reports", freshPresents(), await fitting(), cookie);
+  expect(unsaid.status).toBe(400);
+  expect(await unsaid.json()).toMatchObject({ needsReached: true });
+  // Presents is a choice too: it says the run got no further than frames on screen.
+  const ok = await postWithBench("/api/reports?reached=presents", freshPresents(), await fitting(), cookie);
+  expect(ok.status).toBe(201);
+  const { id } = await ok.json<{ id: number }>();
+  const exported = await (await call("/api/export")).json<{ uploads: { id: number; stage: string | null; stated: string | null }[] }>();
+  expect(exported.uploads.find((u) => u.id === id)).toMatchObject({ stage: "Presents", stated: null });
+  // A run that never presented has nothing to choose, and can't claim more.
+  expect((await postWithBench("/api/reports?reached=presents", fresh(), null, cookie)).status).toBe(400);
+});
+
 it("needs the frame-time file of a run that presented frames, and measures the frame rate from it", async () => {
   const cookie = await signIn("tester", 42);
   const needs = await post("/api/reports", freshPresents(), cookie);
@@ -267,7 +282,7 @@ it("needs the frame-time file of a run that presented frames, and measures the f
   // A run that never presented needs none, in either form.
   expect((await postWithBench("/api/reports", fresh(), null, cookie)).status).toBe(201);
 
-  const ok = await postWithBench("/api/reports", freshPresents(), await fitting(), cookie);
+  const ok = await postWithBench("/api/reports?reached=presents", freshPresents(), await fitting(), cookie);
   expect(ok.status).toBe(201);
   // The report says 41.5; the frame times say 40.
   const { id, fps } = await ok.json<{ id: number; fps: number }>();
@@ -281,17 +296,17 @@ it("needs the frame-time file of a run that presented frames, and measures the f
   expect(stored).not.toContain("frame_us");
 
   // The same file can't be attached to another report.
-  expect((await postWithBench("/api/reports", freshPresents(), await fitting(), cookie)).status).toBe(409);
+  expect((await postWithBench("/api/reports?reached=presents", freshPresents(), await fitting(), cookie)).status).toBe(409);
 });
 
 it("refuses a frame-time file from another run, and flags a GPU named differently", async () => {
   const cookie = await signIn("tester", 42);
-  const other = await postWithBench("/api/reports", freshPresents(), await gzip(makeBench(10, () => steady(40), { title_id: "PPSA99999" })), cookie);
+  const other = await postWithBench("/api/reports?reached=presents", freshPresents(), await gzip(makeBench(10, () => steady(40), { title_id: "PPSA99999" })), cookie);
   expect(other.status).toBe(400);
   expect(await other.json()).toMatchObject({ error: "This frame-time file isn't from this run.", needsBench: true });
-  const broken = await postWithBench("/api/reports", freshPresents(), new TextEncoder().encode("{}"), cookie);
+  const broken = await postWithBench("/api/reports?reached=presents", freshPresents(), new TextEncoder().encode("{}"), cookie);
   expect(await broken.json()).toMatchObject({ error: "This isn't a valid AnyPS5 frame-time file." });
-  const flagged = await postWithBench("/api/reports", freshPresents(), await fitting("NVIDIA GeForce RTX 4080"), cookie);
+  const flagged = await postWithBench("/api/reports?reached=presents", freshPresents(), await fitting("NVIDIA GeForce RTX 4080"), cookie);
   expect(await flagged.json()).toMatchObject({ status: "review" });
 });
 
