@@ -345,6 +345,9 @@ export const COMMANDS = [
       subWith("edit", "Change a panel's title or description", [opt(T.int, "panel", "The panel", true, { autocomplete: true })]),
       subWith("delete", "Delete a panel and its message", [opt(T.int, "panel", "The panel", true, { autocomplete: true })]),
       sub("list", "Every role panel in this server"),
+      subWith("linked", "Post how to get a linked role, like Contributor", [
+        opt(T.channel, "channel", "Where to post it (defaults to this channel)", false, { channel_types: TEXT_CHANNELS }),
+      ]),
     ],
     ...adminOnly,
     ...guildOnly,

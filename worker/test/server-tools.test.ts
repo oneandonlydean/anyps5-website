@@ -222,6 +222,17 @@ it("a role panel: created from a form, roles added, and members picking roles", 
   expect(suggestions.data.choices).toEqual([{ name: "1. Platforms", value: 1 }]);
 });
 
+it("/roles linked posts how to claim a linked role, from a form filled in for you", async () => {
+  const modalReply = await interact(sub("roles", "linked", [o("channel", "verify", 7)]));
+  expect(modalReply.data.custom_id).toBe("roles:linked:verify");
+  expect(modalReply.data.components[1].component.value).toContain("**Linked Roles**");
+
+  const calls = mockFetch({ [`POST ${API}/channels/verify/messages`]: () => json({ id: "card" }) });
+  expect((await interact(form("roles:linked:verify", { title: "Contributor role", description: "Claim it" }))).data.content).toContain("Posted it in <#verify>");
+  expect(JSON.parse(calls[0]!.body).embeds[0]).toMatchObject({ title: "Contributor role", description: "Claim it" });
+  expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM role_panels").first("n")).toBe(0);
+});
+
 // Tags.
 
 it("tags: saved from a form, posted for everyone, suggested as you type", async () => {

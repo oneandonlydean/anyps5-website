@@ -102,7 +102,7 @@ Every command answers only the person who ran it, except `/faq`, `/rules` and `/
 | `/lock [channel] [reason]` | Stop members posting in a channel | Manage Channels |
 | `/unlock [channel]` | Let members post in a locked channel again | Manage Channels |
 | **Server setup** | | |
-| `/roles create\|add\|remove\|edit\|delete\|list` | Panels where members pick their own roles | Admins |
+| `/roles create\|add\|remove\|edit\|delete\|list\|linked` | Panels where members pick their own roles | Admins |
 | `/tags add\|edit\|delete\|list` | Manage the saved replies /tag posts | Manage Messages |
 | `/logs set\|off\|show` | Where the bot logs what happens in the server | Admins |
 | `/announce set\|off\|show` | Where the bot posts merges, releases, game news and summaries | Admins |

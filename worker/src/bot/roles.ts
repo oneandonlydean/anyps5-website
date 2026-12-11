@@ -125,6 +125,20 @@ async function refresh(bot: Bot, panel: Panel): Promise<boolean> {
   return true;
 }
 
+/**
+ * Linked roles can't be handed out by a button: Discord only gives one to a member who claims it from the server menu,
+ * so /roles linked posts a card that says how. It isn't a panel, so nothing about it is stored.
+ */
+const LINKED_TITLE = "Contributor role";
+const LINKED_DESCRIPTION = [
+  "Merged a pull request into AnyPS5? Get the Contributor role:",
+  "1. Click the server's name at the top, then **Linked Roles**.",
+  "2. Pick **Contributor** and connect **AnyPS5**: sign in with Discord, then GitHub.",
+  "3. Back in Discord, click **Finish**.",
+  "",
+  "It keeps up with your merges, and `/profile` shows them.",
+].join("\n");
+
 const CANNOT_POST = "I can't post in that channel. Give the bot **View Channel**, **Send Messages** and **Embed Links** there.";
 
 export async function rolesCommand(env: Env, i: Interaction): Promise<Response> {
@@ -140,6 +154,14 @@ export async function rolesCommand(env: Env, i: Interaction): Promise<Response> 
     return modal(`roles:create:${style}:${mode}:${channel}`, "New role panel", [
       { id: "title", label: "Title", max: 256, placeholder: "Pick your roles" },
       { id: "description", label: "Description", description: "Shown above the roles. Optional.", long: true, max: 2000, required: false },
+    ]);
+  }
+
+  if (name === "linked") {
+    const channel = String(value(options, "channel") ?? i.channel_id);
+    return modal(`roles:linked:${channel}`, "Linked role card", [
+      { id: "title", label: "Title", max: 256, value: LINKED_TITLE },
+      { id: "description", label: "Description", long: true, max: 2000, required: false, value: LINKED_DESCRIPTION },
     ]);
   }
 
@@ -225,6 +247,13 @@ export async function rolesSubmit(env: Env, i: Interaction): Promise<Response> {
   const description = submitted(i.data?.components, "description")?.trim() ?? "";
   if (!title) return privately("A panel needs a title.");
   const bot = new Bot(env);
+
+  if (kind === "linked") {
+    const channel = rest[0]!;
+    const posted = await bot.post(channel, { embeds: [{ title, description, color: COLOR, footer: { text: "Discord asks each member to claim a linked role themselves." } }] });
+    if ("status" in posted) return privately(CANNOT_POST);
+    return privately(`Posted it in <#${channel}>. To change it, delete the message and run \`/roles linked\` again.`);
+  }
 
   if (kind === "create") {
     const [style, mode, channel] = rest as [Style, Mode, string];
