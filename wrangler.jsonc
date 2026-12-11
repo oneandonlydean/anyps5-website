@@ -20,8 +20,7 @@
   "routes": [{ "pattern": "demo.anyps5.gg", "custom_domain": true }],
   "observability": { "enabled": true },
   "triggers": { "crons": ["* * * * *"] },
-  // The site's own data: GitHub sign-in, uploaded run reports, what maintainers hid. Shared with production, so
-  // uploads made before cutover carry over.
+  // The site's own data: GitHub sign-in, uploaded run reports, what maintainers hid. Shared with production.
   "d1_databases": [
     { "binding": "SITE_DB", "database_name": "anyps5-site", "database_id": "0abd405c-2a54-4a94-af66-05b64de4bf78", "migrations_dir": "worker/site-migrations" }
   ],
@@ -37,14 +36,13 @@
   },
 
   "env": {
-    // The official site with the Discord bot: npx wrangler deploy --env production. See "Discord bot" in the README
-    // for the cutover steps. Until then this environment is not deployed, and the old gh-worker keeps running.
+    // The official site with the Discord bot (npm run deploy:production).
     "production": {
       "name": "anyps5",
-      // The official domain. Not deployed until cutover; BASE_URL below matches it.
+      // The official domain; BASE_URL below matches it.
       "routes": [{ "pattern": "anyps5.gg", "custom_domain": true }],
       "triggers": { "crons": ["* * * * *"] },
-      // The gh-worker's existing database, so linked users, merge history and the announcement cursor carry over.
+      // The bot's database (named for the bot it was first made for): linked members, merge history, server settings.
       "d1_databases": [
         {
           "binding": "DB",

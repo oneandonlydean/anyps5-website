@@ -15,22 +15,6 @@ export interface Env {
   GITHUB_CLIENT_ID: string;
   GITHUB_CLIENT_SECRET: string;
   GITHUB_TOKEN: string;
-  /** Where merge announcements go when DISCORD_WEBHOOK_PROGRESS is not set. */
-  DISCORD_WEBHOOK_URL: string;
-  /** Features, fixes and speed-ups merged into the product. */
-  DISCORD_WEBHOOK_PROGRESS?: string;
-  /** Other merges (tests, docs, tooling); left unannounced when not set. */
-  DISCORD_WEBHOOK_DEV?: string;
-  /** New releases. */
-  DISCORD_WEBHOOK_RELEASES?: string;
-  /** Games reaching a new stage on the compatibility list. */
-  DISCORD_WEBHOOK_GAMES?: string;
-  /** Yesterday's progress summary, once a day; falls back to DISCORD_WEBHOOK_PROGRESS. */
-  DISCORD_WEBHOOK_DIGEST?: string;
-  /** Library milestones as they happen; without it they come with the daily summary. */
-  DISCORD_WEBHOOK_LIBRARIES?: string;
-  /** The weekly summary; falls back to DISCORD_WEBHOOK_DIGEST, then DISCORD_WEBHOOK_PROGRESS. */
-  DISCORD_WEBHOOK_WEEKLY?: string;
   TOKEN_KEY: string;
   /** The live gateway connection (gateway.ts), for automod, logs, welcome and autorole. */
   GATEWAY?: DurableObjectNamespace<Gateway>;

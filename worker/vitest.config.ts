@@ -21,7 +21,6 @@ export default defineConfig(async () => ({
           GITHUB_CLIENT_ID: "gh-client",
           GITHUB_CLIENT_SECRET: "gh-secret",
           GITHUB_TOKEN: "gh-pat",
-          DISCORD_WEBHOOK_URL: "https://discord.com/api/webhooks/1/secret",
           TOKEN_KEY: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
         },
       },

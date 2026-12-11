@@ -2,12 +2,12 @@ import { env } from "cloudflare:workers";
 import { expect, it } from "vitest";
 import { runCron } from "../src/bot/cron";
 import { decrypt, importKey } from "../src/bot/crypto";
-import { DISCORD_TOKEN, PULLS, ROLE, SEARCH, WEBHOOK, addUser, getCursor, found, getUser, json, mockFetch, pull, pulls, setCursor } from "./helpers";
+import { DISCORD_TOKEN, PULLS, ROLE, SEARCH, CHANNEL_POST, addUser, getCursor, found, getUser, json, mockFetch, pull, pulls, setCursor } from "./helpers";
 
 const T0 = "2026-10-01T00:00:00Z";
 const at = (minute: number) => `2026-10-01T00:${String(minute).padStart(2, "0")}:00Z`;
 const announced = (calls: { url: string; body: string }[]) =>
-  calls.filter((c) => c.url.includes("/webhooks/")).map((c) => JSON.parse(c.body));
+  calls.filter((c) => c.url.endsWith("/channels/1/messages")).map((c) => JSON.parse(c.body));
 
 it("announces nothing on the first run and starts the cursor at now", async () => {
   const calls = mockFetch({});
@@ -19,7 +19,7 @@ it("announces nothing on the first run and starts the cursor at now", async () =
 it("announces a new merge once and skips bots", async () => {
   await setCursor(T0);
   const merged = [pull(3, at(3), "dependabot[bot]", 9), pull(2, at(2)), pull(0, "2026-09-30T00:00:00Z")];
-  const calls = mockFetch({ [PULLS]: () => pulls(merged), [WEBHOOK]: () => new Response(null, { status: 204 }) });
+  const calls = mockFetch({ [PULLS]: () => pulls(merged), [CHANNEL_POST]: () => new Response(null, { status: 204 }) });
 
   await runCron(env);
   await runCron(env);
@@ -52,7 +52,7 @@ it("pings a linked author, and only them, and bumps their count", async () => {
   await addUser({ discord_id: "d1", github_id: 1, merged_prs: 5, synced_at: Math.floor(Date.now() / 1000) });
   const calls = mockFetch({
     [PULLS]: () => pulls([pull(2, at(2))]),
-    [WEBHOOK]: () => new Response(null, { status: 204 }),
+    [CHANNEL_POST]: () => new Response(null, { status: 204 }),
     [SEARCH]: () => json({ total_count: 6, incomplete_results: false }),
     [ROLE]: () => json({}),
   });
@@ -72,7 +72,7 @@ it("pings a linked author, and only them, and bumps their count", async () => {
 it("announces 20 merges over successive runs, 10 at a time, losing none", async () => {
   await setCursor(T0);
   const merged = Array.from({ length: 20 }, (_, i) => pull(i + 1, at(i + 1))).reverse();
-  const calls = mockFetch({ [PULLS]: () => pulls(merged), [WEBHOOK]: () => new Response(null, { status: 204 }) });
+  const calls = mockFetch({ [PULLS]: () => pulls(merged), [CHANNEL_POST]: () => new Response(null, { status: 204 }) });
 
   await runCron(env);
   expect(announced(calls)).toHaveLength(10);
@@ -87,7 +87,7 @@ it("retries a failed announcement on the next run instead of skipping it", async
   let down = true;
   const calls = mockFetch({
     [PULLS]: () => pulls([pull(2, at(2)), pull(1, at(1))]),
-    [WEBHOOK]: () => new Response(null, { status: down ? 400 : 204 }),
+    [CHANNEL_POST]: () => new Response(null, { status: down ? 400 : 204 }),
   });
 
   await runCron(env);
@@ -109,7 +109,7 @@ it("catches up on a backlog too big for the list by searching a shrinking window
       // The whole window holds too many; half of it holds two.
       return searches.length === 1 ? found([pull(9, at(9))], 150) : found([pull(2, at(2)), pull(1, at(1))]);
     },
-    [WEBHOOK]: () => new Response(null, { status: 204 }),
+    [CHANNEL_POST]: () => new Response(null, { status: 204 }),
   });
 
   await runCron(env);
@@ -126,7 +126,7 @@ it("does not announce a merge that is already in the history", async () => {
   await env.DB.prepare("INSERT INTO merges VALUES (2, 'PR 2', 1, 'alice', ?)").bind(at(2)).run();
   const calls = mockFetch({
     [PULLS]: () => pulls([pull(3, at(3)), pull(2, at(2)), pull(0, "2026-09-30T00:00:00Z")]),
-    [WEBHOOK]: () => new Response(null, { status: 204 }),
+    [CHANNEL_POST]: () => new Response(null, { status: 204 }),
   });
   await runCron(env);
   expect(announced(calls).map((p) => p.embeds[0].title)).toEqual(["#3 libkernel: PR 3"]);
@@ -244,7 +244,7 @@ it("stays within the subrequest budget in the worst case", async () => {
   let n = 0;
   const calls = mockFetch({
     [PULLS]: () => pulls(merged),
-    [WEBHOOK]: () => new Response(null, { status: 204 }),
+    [CHANNEL_POST]: () => new Response(null, { status: 204 }),
     [DISCORD_TOKEN]: () => json({ access_token: "a", refresh_token: "r", expires_in: 3600 }),
     [SEARCH]: () => json({ total_count: 100 + n++, incomplete_results: false }),
     [ROLE]: () => json({}),
@@ -276,7 +276,7 @@ it("labels the area and type, and copes with a deleted or non-user author", asyn
         { ...pull(3, at(3)), author: null as any, mergedBy: null as any },
         { ...pull(2, at(2)), labels: { nodes: [{ name: "bug" }, { name: "ui" }] } },
       ]),
-    [WEBHOOK]: () => new Response(null, { status: 204 }),
+    [CHANNEL_POST]: () => new Response(null, { status: 204 }),
   });
   await runCron(env);
   const [labelled, ghost] = announced(calls);
@@ -293,7 +293,7 @@ it("records every merge, bots included, in the history table", async () => {
   await setCursor(T0);
   mockFetch({
     [PULLS]: () => pulls([pull(3, at(3), "dependabot[bot]", 9), pull(2, at(2), "alice", 1)]),
-    [WEBHOOK]: () => new Response(null, { status: 204 }),
+    [CHANNEL_POST]: () => new Response(null, { status: 204 }),
   });
   await runCron(env);
   await runCron(env);

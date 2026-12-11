@@ -31,8 +31,7 @@
     "validate": "tsx scripts/validate.ts",
     "icons": "tsx scripts/icons.ts",
     "deploy:demo": "sh scripts/deploy.sh demo",
-    "deploy:production": "sh scripts/deploy.sh production",
-    "refresh:demo": "sh scripts/refresh-demo.sh"
+    "deploy:production": "sh scripts/deploy.sh production"
   },
   "dependencies": {
     "@astrojs/mdx": "^8.1.1",

@@ -1,27 +1,8 @@
 # AnyPS5 website
 
-The official website for [AnyPS5](https://github.com/boykopovar/AnyPS5), which relinks PS5 executables into native Linux and Windows programs. Demo: https://demo.anyps5.gg
+The official website for [AnyPS5](https://github.com/boykopovar/AnyPS5), which relinks PS5 executables into native Linux and Windows programs: https://anyps5.gg (staging: https://demo.anyps5.gg).
 
-It has:
-- the browser converter
-- a setup guide and the release docs
-- downloads
-- library and shader progress
-- updates, with feeds per category
-- the game compatibility list, with screenshots and uploaded run reports
-- the project's Discord bot
-
-## Contents
-
-- [Quick start](#quick-start)
-- [How it fits together](#how-it-fits-together)
-- [Where the data comes from](#where-the-data-comes-from)
-- [Run reports and maintainer tools](#run-reports-and-maintainer-tools)
-- [Discord bot](#discord-bot)
-- [Deploying and running](#deploying-and-running)
-- [Going live](#going-live)
-- [Languages](#languages)
-- [Layout](#layout)
+It has the browser converter, a setup guide and the release docs, downloads, library and shader progress, updates with feeds, the game compatibility list with uploaded run reports, and the project's Discord bot.
 
 ## Quick start
 
@@ -33,234 +14,121 @@ npm run fetch:upstream   # the converter, release info, docs and progress
 npm run dev              # http://localhost:4321
 ```
 
-The committed `data/generated/` files are enough to build every page. In development, the converter's library archives load through a proxy to upstream's Pages site. Search (Ctrl+K) works only on a built site (`npm run build`, then `npx astro preview`). The sign-in, upload and moderation endpoints exist only in the Worker, so on the dev server those panels say the feature isn't available.
+The committed `data/generated/` files are enough to build every page. Search works only on a built site (`npm run build`, then `npx astro preview`). Sign-in, uploads and moderation need the Worker, so the dev server shows them as unavailable.
 
 | Command | What it does |
 |---|---|
-| `npm run dev` / `npm run build` | Develop / build into `dist/` (the build ends with the Pagefind search index) |
-| `npm test` | The site's unit tests |
-| `npm run test:worker` | The Worker's tests (bot, sign-in, uploads, moderation), in the Workers runtime |
+| `npm run dev` / `npm run build` | Develop / build into `dist/` |
+| `npm test` / `npm run test:worker` | The site's tests / the Worker's (bot, sign-in, uploads, moderation) |
 | `npm run check` | Type-check the site (the Worker: `npm run typecheck --prefix worker`) |
-| `npm run validate` | Check the curated game files in `data/games/` |
-| `npm run sync` | Refresh compatibility data: reports, titles, issues, art, screenshots, merges and uploads |
-| `npm run fetch:upstream` | The converter, release info, docs and library progress (`-- --libraries` also fetches the ~100 MB archives) |
-| `npm run fetch:coverage` | Measure the shader recompiler's coverage from upstream source |
-| `npm run sync:board` | The bot's merge totals and contributor boards (`/api/merges` on the site's Worker), for the bot's leaderboard and /stats pictures |
-| `npm run fetch:commits` | Count commits per day on upstream `main` for the chart on /progress |
-| `npm run deploy:demo` | Build and deploy the demo to Cloudflare |
-| `npm run deploy:production` | Build and deploy the official site (see [Going live](#going-live)) |
+| `npm run validate` | Check `data/games/`, `data/tracked.yaml` and `data/bot.yaml` |
+| `npm run sync` | Refresh compatibility data: reports, uploads, builds, titles, issues, art, screenshots, merges |
+| `npm run fetch:upstream` | The converter, release info, docs and library progress |
+| `npm run fetch:coverage` / `fetch:commits` | Shader recompiler coverage / commits per day, from upstream source |
+| `npm run deploy:demo` / `deploy:production` | Build and deploy demo.anyps5.gg / anyps5.gg |
 
-`SGDB_API_KEY` enables SteamGridDB art; without it, art comes from the PlayStation Store only. `sync:art` also reads it from a local `.env` file, which is not committed.
+`SGDB_API_KEY` (in the environment or a local `.env`) adds SteamGridDB art; without it, art comes from the PlayStation Store only.
 
 ## How it fits together
 
-- **The site** is static [Astro](https://astro.build), built from the data in `data/`, and rebuilt whenever that data changes.
-- **The Worker** (`worker/`) serves the built site on Cloudflare and adds what a static site can't:
-  - a proxy for the converter's library archives, which are bigger than Cloudflare's 25 MiB file limit
-  - GitHub sign-in and run report uploads
-  - maintainer tools
-  - the Discord bot
-- **Two D1 databases:**
-  - `anyps5-site`: accounts, uploads and what maintainers hid
-  - `gh-discord-roles`: the bot's linked members and merge history
-- **GitHub Actions** (`.github/workflows/site.yml`) refreshes the data, runs every test, and deploys. It runs:
-  - on pushes
-  - every few hours
-  - when the Worker asks for a rebuild because an upload, a moderation action or an upstream change came in
+- **The site** is static [Astro](https://astro.build), built from `data/`.
+- **The Worker** (`worker/`) serves it on Cloudflare and adds the converter's library proxy, GitHub sign-in, run report uploads, maintainer tools and the Discord bot.
+- **Two D1 databases:** `anyps5-site` (accounts, uploads, moderation) and `gh-discord-roles` (the bot's linked members, merge history and server settings).
+- **GitHub Actions** (`.github/workflows/site.yml`) refreshes the data, runs every test and deploys anyps5.gg: on each push to `main`, when the Worker asks (uploads, moderation, upstream changes, and a check every 30 minutes), and daily.
 
-## Where the data comes from
+## Data
 
-Nothing on the site is maintained by hand. Each script below writes to `data/generated/`.
+Nothing on the site is maintained by hand; `npm run sync` and the `fetch:` scripts write `data/generated/`.
 
-**Compatibility** (`npm run sync`). Every game sits on an eight-stage ladder (Converts, Loads, Starts, First draw, Presents, Menus, Ingame, Playable), with "Not converting" below it.
-
-1. **Reports:** `sync:reports` reads every thread in the [Game bring-up](https://github.com/boykopovar/AnyPS5/discussions/categories/game-bring-up) discussions and parses each report's furthest point, system, GPU, build and blockers (`src/lib/parse.ts`, tested on real posts in `tests/fixtures/`). It also records every image posted.
-2. **Names and issues:** `sync:titles` maps title IDs to official names. `sync:issues` records the state of each issue or pull request a report names, including when it closed or merged.
-3. **Art:** `sync:art` takes cover, backdrop, logo and square art from the PlayStation Store, then SteamGridDB, plus each game's dominant colour. PlayStation Store images are linked to, never stored. SteamGridDB serves only full-size originals, so `sync:art-copies` writes resized WebP copies of those to `public/art/` (not committed).
-4. **Screenshots:** `sync:screenshots` downloads each posted image once and writes small WebP copies to `public/community/` (not committed).
-5. **Merges:** `sync:merges` keeps the last 30 days of merged upstream pull requests for `/updates`.
-6. **Uploads:** `sync:uploads` reads uploaded run reports and maintainer actions from the Worker's `/api/export`.
-7. **Builds:** `sync:builds` looks up the commit hash in each report's build text, and in each upload, for its date, and the commit each release was cut from (`src/lib/builds.ts`). Each result is then placed on a release: the release itself, or `main` after it. A report naming no known commit falls back to a release named in its text, then to its date. Lookups are cached in `node_modules/.cache/anyps5-builds.json`.
-8. **Curation:** `data/games/<slug>.yaml` files override any of the above. See [CONTRIBUTING.md](CONTRIBUTING.md).
-9. **Resolution:** `src/lib/resolve.ts` groups threads into games by title ID. Regional releases with the same name become one game.
-   - The headline stage is the best report on a `main` or release build. Stages reached only with open pull requests show separately.
-   - A curated stage wins until a newer report goes further.
-   - Uploads count once confirmed (see below).
-10. **History:** `record:compat` adds the day's games per stage to `/compat-history.json`. Like `/library-history.json`, the record lives on the deployed site: each refresh reads it back from `SITE_API`, because CI keeps nothing between runs. `/progress#games` charts it; days before it started are rebuilt from each game's reports.
-11. **Tracked games:** `data/tracked.yaml` lists a fixed set of games, chosen by maintainers, to run on every release. `/compatibility/tracked` shows them release by release. Each game page has a "By release" table, and a newer release that got less far is flagged as a possible regression.
-
-**Progress** (`fetch:upstream` and `fetch:coverage`):
-- **System libraries:** from upstream's `progress.json`. When `UPSTREAM_PROGRESS` is set, the output of upstream's own `tools/progress.py --json` run on `main` is used instead, because upstream's published copy lags whenever its Pages deploy fails (see [Measuring library progress on main](#measuring-library-progress-on-main)).
-- **Shader recompiler:** `fetch:coverage` reads the recompiler's source on `main` (`scripts/lib/coverage.ts`):
-  - opcode tables, DPP rules and translator cases
-  - format tables and descriptor mapping
-  - every "unsupported" throw
-
-  It does this for today and for the last commit of each earlier day, so the charts stay comparable. Today's measurement fails loudly if upstream reorganises the code, rather than publishing a wrong number.
-- **What games are waiting on:** each report's blocker text is matched against every declared function and every error the recompiler and GPU driver can raise (`src/lib/needs.ts`).
-
-**Updates and feeds:**
-- **`/updates`:** releases, stage rises, and a daily card that expands into that day's merges by area.
-- **Feeds:**
-
-| Feed | What's in it |
-|---|---|
-| `/updates.xml` | Everything except single merges |
-| `/feeds/releases.xml` | New releases |
-| `/feeds/progress.xml` | Every feature, fix and speed-up merged upstream (about 160 a day) |
-| `/feeds/progress-daily.xml` | One summary per day |
-| `/feeds/games.xml` | Games reaching a new stage, games reported lower on a newer release, and a call to retest the tracked games on each new release |
-
-## Run reports and maintainer tools
-
-After a run, AnyPS5 writes `anyps5-report.json` (built by the runtime team on the `run-report-v1` branch). People sign in with GitHub on `/report` and upload it.
-
-- **The format** is upstream's. `src/lib/run-report/run-report.schema.json` is an unchanged copy of their `docs/run-report.schema.json` (version 1; upstream adds optional fields without bumping the version, so a new field upstream rejects every new report here until the copy is refreshed), and `tests/fixtures/run-reports/` holds their 11 sample reports, which the tests run. To update the format, copy in the new schema and fixtures, then bump `SCHEMA_COMMIT` in `src/lib/run-report.ts`. The brief and replies are in `docs/proposals/`.
-- **Checks:** the Worker validates each upload against the schema (at most 64 KiB), then:
-  - refuses reports that contradict themselves (milestone order, stage, frame rate, frame-time percentiles, shader compile counts)
-  - flags claims that contradict the source code, such as a "missing" function that is implemented. Flagged reports wait for a maintainer.
-
-  A run is stored once (by its run id), with at most 30 uploads a day per account. A report without a title ID asks the uploader to choose the game.
-- **The run recipe** (`anyps5-recipe.json`, written next to the report since upstream `449a777d`) is optional. It holds the arguments, `ANYPS5_*` variables and config file names the run was started with, and the game page shows it with the report so others can repeat the run. Upstream has no schema for it, so `src/lib/recipe.ts` follows their writer, ignores fields it doesn't know (a new upstream field doesn't break uploads), checks the run id matches the report, and drops anything named like a secret again before it's stored in the `recipe` column (migration `0007_recipe.sql`).
-- **How far it got:** a run report can only record stages up to Presents. For a run that presented frames, the uploader can say it reached a menu, gameplay or the end, and that stage is what the upload counts towards.
-- **Confirmations:** an upload moves a game's stage once two accounts reach it, or one account and a Discussions report by someone else. Until then the game page shows "1 of 2 confirmations".
-- **Maintainers:** listed in `MAINTAINERS` in `wrangler.jsonc` by GitHub account id, not login, because logins can be renamed. To find an id, run `gh api users/<login> --jq .id`.
-  - On game pages they get hide buttons for screenshots, the cover, backdrop, logo, square art and uploaded reports.
-  - `/moderate` has the review queue, hidden items, account blocking and a log of every action.
-- **Getting changes onto the site:** with `SITE_DISPATCH_TOKEN` set, each upload or maintainer action asks this repository to rebuild, so the change shows within minutes.
+- **Compatibility:** reports from the upstream [Game bring-up](https://github.com/boykopovar/AnyPS5/discussions/categories/game-bring-up) discussions (`src/lib/parse.ts`) and uploaded run reports, grouped into games by title ID (`src/lib/resolve.ts`), on an eight-stage ladder from Converts to Playable. `data/games/<slug>.yaml` overrides any of it (see [CONTRIBUTING.md](CONTRIBUTING.md)); `data/tracked.yaml` lists the games retested on every release.
+- **Progress:** system libraries from upstream's `progress.json`, shader recompiler coverage measured from upstream source (`scripts/lib/coverage.ts`), and what games are waiting on (`src/lib/needs.ts`).
+- **Run reports:** people sign in with GitHub on `/report` and upload `anyps5-report.json`. `src/lib/run-report/run-report.schema.json` is an unchanged copy of upstream's schema; to update it, copy in the new schema and fixtures and bump `SCHEMA_COMMIT` in `src/lib/run-report.ts`. An upload moves a game's stage once a second account or a Discussions report confirms it.
+- **Maintainers** are listed in `MAINTAINERS` in `wrangler.jsonc` by GitHub account id (`gh api users/<login> --jq .id`) and get the tools on game pages and `/moderate`.
 
 ## Discord bot
 
-The Worker also runs the bot that used to be the separate gh-worker. It runs in the `production` environment only, with the live database and secrets; the demo doesn't run the bot.
+The production Worker also runs the bot: linked roles by merged pull requests, announcements, community commands, and the server tools (moderation, role panels, tags, logs, welcome, autorole and automod, over a gateway connection in a Durable Object, `worker/src/bot/gateway.ts`). The demo has no bot.
 
-- **Linked roles:** members link GitHub and get roles by merged pull request count.
-- **Slash commands.** Register or update them with `npm --prefix worker run register-commands`, and the linked-role metadata with `register-metadata`. Both need `DISCORD_CLIENT_ID` and `DISCORD_BOT_TOKEN` in the environment. Re-run `register-commands` whenever the list changes.
-  - From the merge history: `/prs`, and `/leaderboard`, which ranks contributors by merged pull requests, or testers by reports (from the site's data), all time or over the last 30 or 7 days.
-  - `/stats`: merges, contributors, declared and implemented functions, libraries, shaders, games, testing and the latest release.
-  - From the site's data, which the Worker reads from `/bot/data.json` in its own assets (`src/pages/bot/data.json.ts`), so they are as current as the last site build: `/game`, `/progress` (everything at a glance, or `libraries`, `shaders` or `games` in depth), `/progressmap` (upstream's `progress.svg`, which the build renders to `/bot/progress.png` since Discord doesn't show SVG), `/library`, `/wanted`, `/release`, `/tracked`, `/report`, `/faq`, `/rules` and `/rule <number>`. Games, libraries and FAQ topics are suggested as you type.
-  - Community and support (`worker/src/bot/community.ts`):
-    - `/recent [period] [area]`: the Updates feed's last day, week or month, by games, releases and progress.
-    - `/error <text>`: a pasted error line or a function name, matched against today's source the way bring-up reports are, with whether main implements it, where the source raises it and which games it stops. It reads `/bot/lookup.json` (`src/pages/bot/lookup.json.ts`), kept apart from `/bot/data.json` because the function list is large.
-    - `/setup [step]`: the setup guide's steps, or one step's sections, drawn from `src/content/guide` with links into it.
-    - `/games <stage> [gpu] [os]`: games at a stage or further, on the list or from reports on one system.
-    - `/screenshot [game]`: a random community screenshot; only games with one are suggested.
-    - `/profile [user] [github]`: someone's merged pull requests and test reports, and where they rank, by linked member or GitHub login.
-  - `/follow`, `/unfollow` and `/following`: a member gets a direct message when a game they follow reaches a new stage, up to 10 members per stage rise. Someone who can't be messaged stops following. Direct messages need the bot itself in the server: add the app with the `bot` scope, not only `applications.commands`.
-  - `/sticky set|remove|pause|resume|list` (`worker/src/bot/sticky.ts`): keeps a message at the bottom of a channel, like StickyBot. `set` opens a form for the text, run in the channel it belongs to. Only administrators see the command; to let a role such as Manager use it too, go to Server Settings → Integrations → the bot → `/sticky` and add the role. A few seconds after anyone posts in the channel, the gateway (below) has the bot post the sticky again at the bottom and delete the old copy. The cron also checks every minute, for anything missed while the gateway was disconnected: one request per server for every sticky channel's latest message, up to 5 moves a minute. Up to 10 stickies per server. The bot needs View Channel, Send Messages and Read Message History in those channels.
-- **Server tools, replacing Carl-bot.** Moderation, role panels, tags, logs, welcome messages, autorole and automod. `/moderate/bot` on the site lists every command and who can use it.
-  - Moderation (`worker/src/bot/moderation.ts`): `/ban`, `/unban`, `/kick`, `/timeout`, `/untimeout`, `/warn`, `/warnings`, `/unwarn`, `/purge`, `/slowmode`, `/lock` and `/unlock`, each for members with the matching Discord permission. A moderator can only act on members whose highest role is below theirs. Each action is a numbered case in the `cases` table; the member is told by direct message, and the case goes to the moderation log. `/purge` with a count clears the channel's latest messages (optionally one member's); with only a member it clears theirs in every channel over the last hour to 7 days, from the messages the gateway keeps for a week.
-  - `/roles` (`roles.ts`): self-assign role panels with buttons or a menu, in toggle, unique (one role at a time) or add-only mode. Roles with moderation permissions can't go on a panel.
-  - `/tag` posts a saved reply for everyone; `/tags` saves and edits them (`tags.ts`).
-  - `/logs`, `/welcome`, `/autorole` and `/automod` (`settings.ts`) store per-server settings in `guild_settings`. What they set up runs on the gateway.
-  - **The gateway** (`gateway.ts`, a Durable Object) holds the bot's live connection to Discord, which slash commands don't need but logs and automod do: messages as they're sent, edits, deletions, joins, leaves and bans. `events.ts` decides what to do with each event, and `jobs.ts` makes the Discord calls from a queue that an alarm drains, retrying failures. The cron calls it every minute and it reconnects or resumes if the connection dropped. It remembers messages for 7 days, so deleted and edited ones can be logged with what they said. Close codes 4004 and 4014 (bad token, intents not allowed) pause it for an hour instead of using up the day's logins; the Worker's logs say `gateway_stopped`.
-  - **Setting it up:**
-    1. In the Developer Portal, Bot → Privileged Gateway Intents: turn on **Server Members Intent** and **Message Content Intent**.
-    2. Give the bot the permissions it uses. Either re-add it with `https://discord.com/oauth2/authorize?client_id=<Application ID>&scope=bot+applications.commands&permissions=1374658063510` (Kick, Ban, Timeout, Manage Roles, Manage Channels, Manage Messages, View Audit Log, View Channels, Send Messages and in threads, Embed Links, Read Message History), or add those to its role.
-    3. In Server Settings → Roles, drag the bot's role above every role it hands out (panels, autorole) and every member it moderates.
-    4. Deploy, apply the bot database's migrations with `npm --prefix worker run migrate:remote`, then `register-commands`.
-    5. Pick log channels with `/logs set`, then run `/automod setup`. Nothing is logged or filtered until then. Once everything works, remove Carl-bot.
-  - **Automod** (`automod-rules.ts` reads the text, `events.ts` acts, `jobs.ts` runs the ladder) replaces Discord's keyword and regex AutoMod rules, which also caught people pasting the rules. Built-in filters: scams (crypto promotion, fake giveaways, phishing and look-alike sites), piracy requests (PKGs, dumps, keys, firmware, GTA 6 downloads), hidden links (shorteners, ad-lockers, base64), ETA questions about PS5 games and GTA 6, and the same message in several channels; plus invites, links, mentions, capitals, spam, repeats and custom blocked words.
-    - Text is read three ways (as written; look-alike letters and spaced-out letters undone; leetspeak undone), so `a i r d r o p`, `41rdr0p` and a Cyrillic `аirdrop` all match. Most terms add to a score: one weak word (bitcoin, nft, torrent, "free games") isn't enough, two are, and a link or a brand-new member makes it worse. Matches inside a quote of the server rules (from `data/bot.yaml` and the server's rules channel, five words or more) never count, and a match after "don't" or "beware" counts half.
-    - A strike: the first is a public warning in the channel pointing to the rules channel (only ever one), the second a 24-hour timeout, the third a ban that also clears the last hour of their messages. Earlier warnings and timeouts count, whoever gave them; `/unwarn` takes one back. More rule-breaking within two minutes of a strike is only deleted. Phishing, @everyone scams and the same message in three channels (hacked accounts) skip the warning.
-    - ETA questions are deleted and answered from the `eta` answer in `data/bot.yaml`, at most every 3 minutes per channel, with no strike.
-    - `/automod test <message>` shows what would happen to a message and why, for tuning. After `/automod setup`, turn off the keyword and regex rules in Server Settings → AutoMod; keep Discord's mention spam and suspected spam rules, which stop messages before anyone sees them.
-- **Answers and rules:** `/faq` answers from the site's FAQ page and from `data/bot.yaml`, where maintainers add short answers and the server rules for `/rules`. Each rule is a paragraph starting with its bold number and title, `**3. Title.** Text`, so `/rule 3` can post it on its own; the tests check the numbering. `npm run validate` checks the file.
-- **Announcements:** every minute it checks for merges, sorted with the same classifier as `/updates` (`src/lib/merges.ts`), and posts each one as it lands. A linked author is pinged. Other mentions in titles and notes never ping. An administrator picks where each kind goes with `/announce set <kind> <channel>` (`/announce show` lists them), and the bot posts there itself (`worker/src/bot/announce.ts`):
+- **Setup:** in the Developer Portal, turn on the Server Members and Message Content intents. Add the bot with `https://discord.com/oauth2/authorize?client_id=<Application ID>&scope=bot+applications.commands&permissions=1374658063510` and keep its role above the roles it hands out. After changing the command list, deploy, then run `npm --prefix worker run register-commands` (needs `DISCORD_CLIENT_ID` and `DISCORD_BOT_TOKEN`).
+- **Announcements:** `/announce` picks a channel for each kind (merges, other merges, releases, games reaching a new stage, daily and weekly summaries, library milestones), and the bot posts there itself (`worker/src/bot/announce.ts`).
+- **Answers and rules** for `/faq` and `/rules` live in `data/bot.yaml`; automod's filters are in `worker/src/bot/automod-rules.ts`.
+- `/moderate/bot` on the site lists every command with more detail.
 
-| Kind | What it posts |
-|---|---|
-| Merges | Features, fixes and speed-ups, coloured by area, with the area, type, size and any game named |
-| Other merges | Tests, docs and tooling (not posted without a channel) |
-| New releases | Checked every 5 minutes |
-| Games reaching a new stage | From the site's games feed, every 2 minutes. Members who `/follow` a game get a direct message with it, so `/follow` needs this channel. |
-| Daily summary | Yesterday's progress, once a day from 01:00 UTC |
-| Library milestones | First function, half, complete, as they happen; without a channel they come with the daily summary |
-| Weekly summary | From Monday 01:00 UTC: libraries, shaders and games against the week before, what moved up, what was merged; without a channel it goes with the daily summary |
+Every command answers only the person who ran it, except `/faq`, `/rules` and `/rule`, which the channel sees.
 
-Before `/announce`, these went through webhooks (`DISCORD_WEBHOOK_URL`, `_PROGRESS`, `_DEV`, `_RELEASES`, `_GAMES`, `_DIGEST`, `_LIBRARIES`, `_WEEKLY`). A webhook secret still posts its kind until a server picks a channel for it; after that it can be deleted.
-
-Release posts link the downloads and sum up what was merged since the release before, from the merge history. A fresh database has no history until `worker/scripts/backfill-merges.mjs` fills it, so `/leaderboard` and those sums start empty without it.
-
-- **Keeping the site current:** when the bot sees a user-facing merge, a release or new bring-up reports, it asks this repository to rebuild. Requests are at most every 2 minutes, and one that comes too soon is kept and sent later. GitHub runs one build at a time and keeps only the newest waiting one, so on a busy day the site is rebuilt about every 10 minutes.
-
-## Deploying and running
-
-The live site, anyps5.gg, deploys itself from `.github/workflows/site.yml`:
-- on every push to `main`
-- on a rebuild request from the Worker (`site-data-changed`) or from upstream (`upstream-updated`)
-- every 30 minutes on the live Worker's request (`scheduled-check`), and hourly from GitHub's schedule, only when something the site shows changed
-- daily, regardless
-
-The demo, demo.anyps5.gg, is staging: it shares the site database with the live site and is deployed by hand with `npm run deploy:demo`. `npm run deploy:production` deploys the live site from a laptop the same way.
-
-Every deploy first runs the site's and the Worker's tests, and applies the site database's migrations. If the token can't, the deploy asks the running Worker (`/api/schema`) which migrations the database has, and stops if the new code needs one it lacks. `ci.yml` runs the same checks on pull requests.
-
-**Settings and secrets:**
-
-| Name | Where | Needed for |
+| Command | What it does | Who can use it |
 |---|---|---|
-| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | GitHub repository secrets | Deploying ("Edit Cloudflare Workers" token template, limited to the account and zone, plus "D1: Edit" for database migrations) |
-| `SGDB_API_KEY` | GitHub repository secret | SteamGridDB art (optional) |
-| `SITE_URL` | GitHub repository variable | The site's address, once it isn't the demo; builds read uploads from it |
-| `SITE_GITHUB_CLIENT_ID`, `SITE_GITHUB_CLIENT_SECRET` | Worker secrets | GitHub sign-in (an OAuth app with the callback `https://<site>/auth/github/callback`) |
-| `SITE_DISPATCH_TOKEN` | Worker secret | Rebuilds after uploads, moderation and upstream changes (a fine-grained token with "Contents: read and write" on this repository) |
-| `MAINTAINERS`, `SITE_REPO` | `wrangler.jsonc` vars | Maintainer account ids; the repository to rebuild |
-| Bot secrets | Worker secrets, production | See [Going live](#going-live) |
+| **Games** | | |
+| `/game <name>` | A game's stage on the compatibility list | Everyone |
+| `/games <stage> [gpu] [os]` | Games that reach a stage, on any system or on yours | Everyone |
+| `/screenshot [game]` | A community screenshot, from any game or one you pick | Everyone |
+| `/report [game]` | How to report how far a game gets | Everyone |
+| `/follow <game>` | Get a direct message when a game reaches a new stage | Everyone |
+| `/unfollow <game>` | Stop following a game | Everyone |
+| `/following` | The games you follow | Everyone |
+| **Progress and news** | | |
+| `/progress [area]` | System library, shader recompiler and game progress | Everyone |
+| `/progressmap` | The progress map: every library function, shader forms and what is still needed | Everyone |
+| `/library <name>` | One system library's progress, and what games wait on in it | Everyone |
+| `/wanted` | The missing functions most games are waiting on | Everyone |
+| `/release` | The latest AnyPS5 release and its downloads | Everyone |
+| `/tracked` | How the tracked games do on the latest release | Everyone |
+| `/recent [period] [area]` | What changed lately: games that moved, releases and progress | Everyone |
+| `/stats` | AnyPS5 in numbers: merges, contributors, libraries, games and testing | Everyone |
+| **People** | | |
+| `/leaderboard [board] [period]` | Top contributors or testers, all time, this month or this week | Everyone |
+| `/profile [user] [github]` | Someone's merged pull requests and test reports, and where they rank | Everyone |
+| `/prs [user]` | Show how many merged pull requests a member has | Everyone |
+| **Help and the server** | | |
+| `/help` | Every bot command you can use | Everyone |
+| `/setup [step]` | The setup guide in short, one step at a time | Everyone |
+| `/error <text>` | What an error message or a missing function means, and whether it's fixed on main | Everyone |
+| `/faq <topic>` | Answers to common questions | Everyone |
+| `/rules` | The server rules | Everyone |
+| `/rule <number>` | One server rule, to point someone at it | Everyone |
+| `/tag <name>` | Post a saved reply | Everyone |
+| `/votekick <user> <action> <reason>` | Start a vote to ban or silence someone, for when no moderator is around | Everyone |
+| **Moderation** | | |
+| `/ban <user> [reason] [delete_messages]` | Ban a member, or anyone by ID | Ban Members |
+| `/unban <user> [reason]` | Lift a ban | Ban Members |
+| `/kick <user> [reason]` | Kick a member | Kick Members |
+| `/timeout <user> <duration> [reason]` | Stop a member from talking for a while | Timeout Members |
+| `/untimeout <user> [reason]` | End a member's timeout early | Timeout Members |
+| `/warn <user> <reason>` | Warn a member; it's kept as a case | Timeout Members |
+| `/warnings <user>` | A member's warnings and other cases | Timeout Members |
+| `/unwarn <case>` | Take back a warning or timeout, so it no longer counts | Timeout Members |
+| `/purge [count] [user] [within]` | Delete this channel's latest messages, or one member's across the server | Manage Messages |
+| `/slowmode <seconds> [channel]` | How long members wait between messages | Manage Channels |
+| `/lock [channel] [reason]` | Stop members posting in a channel | Manage Channels |
+| `/unlock [channel]` | Let members post in a locked channel again | Manage Channels |
+| **Server setup** | | |
+| `/roles create\|add\|remove\|edit\|delete\|list` | Panels where members pick their own roles | Admins |
+| `/tags add\|edit\|delete\|list` | Manage the saved replies /tag posts | Manage Messages |
+| `/logs set\|off\|show` | Where the bot logs what happens in the server | Admins |
+| `/announce set\|off\|show` | Where the bot posts merges, releases, game news and summaries | Admins |
+| `/welcome join\|leave\|off\|show` | Messages for members joining and leaving | Admins |
+| `/autorole add\|remove\|list` | Roles every new member gets | Admins |
+| `/automod filter\|words\|links\|ignore\|setup\|rules\|test\|timeout\|show` | Catch spam, links, invites and blocked words | Admins |
+| `/sticky set\|remove\|pause\|resume\|list` | Keep a message at the bottom of this channel | Admins |
+| `/votekicks on\|off\|channel\|show` | Community votes to ban or silence members | Admins |
 
-Set Worker secrets with `npx wrangler secret put <NAME> --env=""` for the demo, or `--env production`.
+## Deploying
 
-### Measuring library progress on main
+anyps5.gg deploys itself from `main` (see above); a push to `main` is a release. demo.anyps5.gg is staging, deployed by hand with `npm run deploy:demo`, and shares the site database with the live site. Each deploy runs the tests first and checks the databases have the migrations the code needs.
 
-This step runs upstream's own `tools/progress.py`, which only reads source files, and hands its output to `fetch:upstream`. Add it to `.github/workflows/site.yml` before the "Refresh compatibility data" step. If it fails, the build carries on with the published numbers.
+| Name | Where | For |
+|---|---|---|
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SGDB_API_KEY` | GitHub secrets | Deploying ("Edit Cloudflare Workers", plus "D1: Edit" to apply migrations); SteamGridDB art |
+| `SITE_URL` | GitHub variable | The live site's address |
+| `SITE_GITHUB_CLIENT_ID`, `SITE_GITHUB_CLIENT_SECRET` | Worker secrets | Sign-in (an OAuth app with the callback `https://<site>/auth/github/callback`) |
+| `SITE_DISPATCH_TOKEN` | Worker secret | Rebuilds after uploads and upstream changes (a fine-grained token with "Contents: read and write" on this repository) |
+| `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_BOT_TOKEN`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_TOKEN`, `TOKEN_KEY` | Worker secrets, production | The bot |
 
-```yaml
-      - name: Measure library progress on upstream main
-        if: steps.seen.outputs.cache-hit != 'true'
-        continue-on-error: true
-        run: |
-          src="$RUNNER_TEMP/upstream-src"
-          git clone --quiet --depth 1 --filter=blob:none --sparse "https://github.com/$UPSTREAM" "$src"
-          git -C "$src" sparse-checkout set tools core/libs/prx core/shader/recompiler/RdnaDecoder/include
-          python3 "$src/tools/progress.py" --json > "$RUNNER_TEMP/progress-main.json"
-          echo "UPSTREAM_PROGRESS=$RUNNER_TEMP/progress-main.json" >> "$GITHUB_ENV"
-          echo "UPSTREAM_PROGRESS_COMMIT=$(git -C "$src" rev-parse HEAD)" >> "$GITHUB_ENV"
-```
-
-### Other ways to deploy
-
-- **By hand:** `npm run deploy:demo`. `scripts/refresh-demo.sh` refreshes every data source first. Since GitHub Actions took over, the systemd timer in `scripts/systemd/` isn't needed; if you do install it, it deploys your local working tree.
-- **GitHub Pages:** `.github/workflows/deploy.yml` (manual) publishes the site there, with the library archives copied in rather than proxied. It needs Pages enabled with "GitHub Actions" as the source, the `SITE_URL` variable, and `public/CNAME` for a custom domain. Sign-in, uploads, moderation and the bot need the Worker, so they aren't available there.
-
-## Going live
-
-The production environment in `wrangler.jsonc` is the official site with the bot. The bot keeps the old bot's Discord app and database, so linked members, merge history and the announcement position carry over, and it shares `anyps5-site` with the demo, so uploads carry over too. The old bot is the `gh-discord-roles` Worker (once called gh-worker, serving anyps5.emdd.me).
-
-The site went live first, with the bot off: production has no `TOKEN_KEY`, so it serves only the site and its API while the old Worker keeps running the bot. Steps 1 and 7 are done. As of 2026-11-28 production has no secrets at all, so sign-in and rebuild requests on anyps5.gg wait on step 3.
-
-**The old key.** Linked members' Discord tokens are encrypted with the old Worker's `TOKEN_KEY`, and no copy of it was kept. Cloudflare never shows a secret's value, but the Worker can still use it. So at cutover a one-off Worker (`worker/rekey/`) is deployed under the old name, which keeps its secrets, and re-encrypts every member's tokens with a new key for production. That can only happen at cutover: until then the old bot keeps refreshing tokens with the old key, and Discord retires each refresh token once it's used.
-
-1. **Domain:** `wrangler.jsonc` already gives production `anyps5.gg` (`env.production.routes` and `BASE_URL`). Set the repository variable `SITE_URL` to `https://anyps5.gg` so the workflow reads uploads from, and deploys for, the live site.
-2. **Sign-in app:** create the real GitHub OAuth app for sign-in (callback `https://anyps5.gg/auth/github/callback`).
-3. **Secrets:** run `npx wrangler secret put <NAME> --env production` for each of these. Not `TOKEN_KEY`: that turns the bot on, and the cutover script sets it.
-   - sign-in and rebuilds: `SITE_GITHUB_CLIENT_ID`, `SITE_GITHUB_CLIENT_SECRET`, `SITE_DISPATCH_TOKEN`
-   - the bot, from the existing Discord app and the bot's GitHub OAuth app: `DISCORD_CLIENT_ID` (the Application ID), `DISCORD_CLIENT_SECRET`, `DISCORD_BOT_TOKEN`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_TOKEN`. Resetting the bot token or a client secret to copy it stops the old bot using it, so do these on cutover day.
-4. **Cutover:** `bash worker/rekey/cutover.sh`. It checks production has the secrets above, then gives the old Worker a new key and a one-time password, replaces the old bot with the one-off Worker (which also removes its cron), adds the bot database's new tables, re-encrypts every member's tokens (a dry run first), and sets the same new key as production's `TOKEN_KEY`. The key and password are never shown; the key is also saved, readable only by you, in `~/.config/anyps5/production.env`. Back that file up. Anyone it couldn't read is listed and links again.
-5. **Discord Developer Portal**, for the existing app:
-   - General Information: rename it to AnyPS5 and change its icon if you like (Bot has the bot's own name and avatar). Members keep their linked roles; a new app would make everyone link again.
-   - Point at the new domain: Interactions Endpoint URL `https://anyps5.gg/interactions`, Linked Roles Verification URL `https://anyps5.gg/linked-role`, and the OAuth2 redirect `https://anyps5.gg/discord/callback`. Discord checks these as you save them, so after step 4.
-   - In the bot's GitHub OAuth app, set the callback to `https://anyps5.gg/github/callback`.
-   - Then [set up the server tools](#discord-bot) (intents, permissions, role order) and run `register-commands`.
-6. **Delete the old Worker** once the bot answers from anyps5.gg: `npx wrangler delete --name gh-discord-roles`. Keep the `gh-discord-roles` database; production uses it.
-7. **Workflow:** `.github/workflows/site.yml` deploys production (`npm run deploy:production`, with `SITE_URL` set).
+`bash scripts/secrets.sh NAME...` sets production secrets without showing them, and keeps a copy in `~/.config/anyps5/production.env`.
 
 ## Languages
 
-The home page, the setup guide and the FAQ exist in English, Spanish, Brazilian Portuguese, Simplified Chinese and Russian, under `/es/`, `/pt-br/`, `/zh-cn/` and `/ru/`. Every other page is English only. The setup guide lives in the docs at `/docs/guide`; old `/guide` links redirect there.
-
-- **Interface text:** in `src/i18n/<locale>.ts`. `en.ts` is the source, and the build fails if a translation is missing a key.
-- **Guide steps:** in `src/content/guide/<locale>/`, with the same file names as the English steps. A missing step falls back to English.
-- **Links:** inside translated text, links use English paths, and the pages point them at the reader's language where a translation exists.
-- **Adding a language:** add it to `src/i18n/locales.ts`, add a strings file, and translate the guide folder.
+The home page, setup guide and FAQ are also in Spanish, Brazilian Portuguese, Simplified Chinese and Russian. Interface text is in `src/i18n/<locale>.ts` (`en.ts` is the source; the build fails on a missing key), and guide steps in `src/content/guide/<locale>/`, falling back to English. To add a language, add it to `src/i18n/locales.ts`, add a strings file and translate the guide folder.
 
 ## Layout
 

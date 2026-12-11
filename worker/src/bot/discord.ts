@@ -94,17 +94,6 @@ export async function putRoleConnection(
   return true;
 }
 
-/** Posts a message to a webhook. `label` names it in errors; the URL is a secret and is never logged. */
-export async function postWebhook({ http }: Ctx, label: string, url: string, message: Record<string, unknown>): Promise<void> {
-  const res = await http.send(label, url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ allowed_mentions: { parse: [] }, ...message }),
-  });
-  await res.body?.cancel();
-  if (!res.ok) throw new HttpError(label, res.status);
-}
-
 /**
  * Posts a message in a channel as the bot. Returns the status when the channel can't take it (403: the bot can't see or
  * post there; 404: the channel is gone), so one bad channel doesn't hold up the rest; throws on anything else, so the

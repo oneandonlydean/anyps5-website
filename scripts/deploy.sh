@@ -1,6 +1,6 @@
 #!/bin/sh
-# Builds the site and deploys it to Cloudflare: `deploy.sh production` for anyps5.gg (site, API and, once its secrets
-# are set, the Discord bot), `deploy.sh demo` for demo.anyps5.gg, which is kept out of search engines.
+# Builds the site and deploys it to Cloudflare: `deploy.sh production` for anyps5.gg (site, API and the Discord bot),
+# `deploy.sh demo` for demo.anyps5.gg, which is kept out of search engines.
 set -eu
 target="${1:?usage: deploy.sh demo|production}"
 case "$target" in
@@ -41,28 +41,36 @@ npm run build
 HEADERS
 } > dist/_headers
 
-# The site database's migrations; needs "D1: Edit" on the Cloudflare token. Without it, the running Worker says which
-# migrations the database has, and the deploy stops if this code needs one it doesn't: uploads would fail.
-if ! npx wrangler d1 migrations apply SITE_DB --remote --env="$env"; then
+# Each database's migrations; applying them needs "D1: Edit" on the Cloudflare token. Without it, the running Worker
+# says which migrations each database has (/api/schema), and the deploy stops if this code needs one it doesn't.
+# migrate <binding> <migrations folder> <its list in /api/schema> <what it is>
+migrate() {
+  npx wrangler d1 migrations apply "$1" --remote --env="$env" && return 0
   schema=$(curl -sS -w '\n%{http_code}' "$SITE_URL/api/schema" || printf '\n000')
   status=$(printf '%s' "$schema" | tail -n 1)
-  if [ "$status" = 404 ]; then
-    # A Worker from before /api/schema existed, or none yet: nothing to compare against.
-    echo "::warning::Could not apply the site database's migrations or check them; check the token has D1 Edit."
-  elif [ "$status" != 200 ]; then
-    echo "::error::Could not apply the site database's migrations, and $SITE_URL/api/schema answered $status." && exit 1
-  else
-    missing=""
-    for file in worker/site-migrations/*.sql; do
-      name=$(basename "$file")
-      case "$schema" in *"\"$name\""*) ;; *) missing="$missing $name" ;; esac
-    done
-    if [ -n "$missing" ]; then
-      echo "::error::The site database is missing migrations:$missing. Give the token D1 Edit, or run: npx wrangler d1 migrations apply SITE_DB --remote --env=\"$env\"" && exit 1
-    fi
-    echo "::warning::Could not apply the site database's migrations, but it has them all; check the token has D1 Edit."
+  if [ "$status" != 200 ] && [ "$status" != 404 ]; then
+    echo "::error::Could not apply the $4's migrations, and $SITE_URL/api/schema answered $status." && exit 1
   fi
-fi
-# The bot's database is production's alone (the demo has no bot). Its migrations are run by hand at the bot's cutover
-# (see "Going live" in the README), not on every deploy.
+  # 404, or no list for this database: a Worker from before the check existed, or none yet. Nothing to compare against.
+  have=$(printf '%s' "$schema" | sed '$d' | node -e '
+    let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
+      try { const list = JSON.parse(s)[process.argv[1]]; if (!list) process.exit(3); console.log(list.join("\n")); } catch { process.exit(3); }
+    });' "$3") || {
+    echo "::warning::Could not apply the $4's migrations or check them; check the token has D1 Edit."
+    return 0
+  }
+  missing=""
+  for file in "$2"/*.sql; do
+    name=$(basename "$file")
+    printf '%s\n' "$have" | grep -qx "$name" || missing="$missing $name"
+  done
+  if [ -n "$missing" ]; then
+    echo "::error::The $4 is missing migrations:$missing. Give the token D1 Edit, or run: npx wrangler d1 migrations apply $1 --remote --env=\"$env\"" && exit 1
+  fi
+  echo "::warning::Could not apply the $4's migrations, but it has them all; check the token has D1 Edit."
+}
+migrate SITE_DB worker/site-migrations migrations "site database"
+# The bot's database is production's alone (the demo has no bot).
+if [ "$target" = production ]; then migrate DB worker/migrations bot "bot database"; fi
+
 npx wrangler deploy --env="$env"

@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import readme from "../../README.md?raw";
 import { COMMANDS, HELP_SECTIONS } from "../scripts/commands.mjs";
 import { helpFields } from "../src/bot/help";
 import { interact } from "./helpers";
@@ -35,4 +36,9 @@ it("adds moderation for moderators, and everything for admins, within Discord's 
   expect(lines).toHaveLength(COMMANDS.length);
   for (const f of admin) expect(f.value.length).toBeLessThanOrEqual(1024);
   expect(admin.reduce((n, f) => n + f.name.length + f.value.length, 0)).toBeLessThanOrEqual(6000 - 100);
+});
+
+it("lists every command in the README's table, and no others", () => {
+  const rows = [...readme.matchAll(/^\| `\/([a-z]+)/gm)].map((m) => m[1]);
+  expect(rows.sort()).toEqual(COMMANDS.map((c) => c.name).sort());
 });

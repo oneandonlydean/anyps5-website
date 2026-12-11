@@ -33,7 +33,8 @@ export function mockFetch(routes: Record<string, Handler>): Call[] {
 
 export const json = (body: unknown, status = 200) => Response.json(body, { status });
 
-export const WEBHOOK = "POST https://discord.com/api/webhooks/";
+/** A message the bot posts in a channel: announcements, logs, stickies. */
+export const CHANNEL_POST = "POST https://discord.com/api/v10/channels/";
 export const SEARCH = "GET https://api.github.com/search/issues";
 export const PULLS = "POST https://api.github.com/graphql";
 export const ROLE = "PUT https://discord.com/api/v10/users/@me/applications/app123/role-connection";

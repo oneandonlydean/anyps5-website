@@ -4,21 +4,18 @@ import { parseFeed, targets } from "../src/bot/announce";
 import { forgetSiteData } from "../src/bot/site-data";
 import { runCron } from "../src/bot/cron";
 import { makeCtx, type Env } from "../src/bot/env";
-import { setSetting } from "../src/bot/guild";
-import { PULLS, WEBHOOK, json, mockFetch, pull, pulls, setCursor } from "./helpers";
-
-const CHANNEL_POST = "POST https://discord.com/api/v10/channels/";
-const channelPosts = (calls: { url: string; body: string }[], channel: string) =>
-  calls.filter((c) => c.url === `https://discord.com/api/v10/channels/${channel}/messages`).map((c) => JSON.parse(c.body));
+import { setSetting, type AnnounceChannels } from "../src/bot/guild";
+import { CHANNEL_POST, PULLS, json, mockFetch, pull, pulls, setCursor } from "./helpers";
 
 const T0 = "2026-10-01T00:00:00Z";
 const at = (minute: number) => `2026-10-01T00:${String(minute).padStart(2, "0")}:00Z`;
 // Minute 7 runs only the merge poll; minute 10 also checks releases and the games feed.
 const POLL_ONLY = new Date(at(7));
 const EVERYTHING = new Date(at(10));
-const hook = (name: string) => `https://discord.com/api/webhooks/${name}/secret`;
-const posts = (calls: { url: string; body: string }[], name: string) =>
-  calls.filter((c) => c.url === hook(name)).map((c) => JSON.parse(c.body));
+/** Where /announce sends each kind, for the one server in these tests. */
+const announceTo = (channels: AnnounceChannels) => setSetting(env, "g0", "announce", channels);
+const posts = (calls: { url: string; body: string }[], channel: string) =>
+  calls.filter((c) => c.url === `https://discord.com/api/v10/channels/${channel}/messages`).map((c) => JSON.parse(c.body));
 const withEnv = (extra: Partial<Env>) => ({ ...env, ...extra }) as Env;
 
 it("sends features and fixes to the progress channel, and other merges only to a dev channel", async () => {
@@ -27,17 +24,19 @@ it("sends features and fixes to the progress channel, and other merges only to a
     { ...pull(3, at(3)), title: "docs(tools): explain the bisect helper" },
     { ...pull(2, at(2)), title: "feat(shader): decode V_CVT_PK_U8_F32" },
   ];
-  const routes = { [PULLS]: () => pulls(merged), [WEBHOOK]: () => new Response(null, { status: 204 }) };
+  const routes = { [PULLS]: () => pulls(merged), [CHANNEL_POST]: () => new Response(null, { status: 204 }) };
 
   let calls = mockFetch(routes);
-  await runCron(withEnv({ DISCORD_WEBHOOK_PROGRESS: hook("progress") }), POLL_ONLY);
+  await announceTo({ merges: "progress" });
+  await runCron(env, POLL_ONLY);
   expect(posts(calls, "progress").map((p) => p.embeds[0].title)).toEqual(["#2 Shader recompiler: decode V_CVT_PK_U8_F32"]);
-  expect(calls.filter((c) => c.url.includes("/webhooks/"))).toHaveLength(1);
+  expect(calls.filter((c) => c.url.includes("/channels/"))).toHaveLength(1);
 
   await env.DB.prepare("DELETE FROM merges").run();
   await setCursor(T0);
   calls = mockFetch(routes);
-  await runCron(withEnv({ DISCORD_WEBHOOK_PROGRESS: hook("progress"), DISCORD_WEBHOOK_DEV: hook("dev") }), POLL_ONLY);
+  await announceTo({ merges: "progress", dev: "dev" });
+  await runCron(env, POLL_ONLY);
   expect(posts(calls, "dev").map((p) => p.embeds[0].title)).toEqual(["#3 Tools and docs: explain the bisect helper"]);
   expect(posts(calls, "progress")).toHaveLength(1);
 });
@@ -53,7 +52,7 @@ it("links games a merge names", async () => {
   await setCursor(T0);
   const calls = mockFetch({
     [PULLS]: () => pulls([{ ...pull(2, at(2)), title: "fix(agc): blend unclamped targets for PPSA21564" }]),
-    [WEBHOOK]: () => new Response(null, { status: 204 }),
+    [CHANNEL_POST]: () => new Response(null, { status: 204 }),
   });
   await runCron(env, POLL_ONLY);
   const [post] = posts(calls, "1");
@@ -68,9 +67,10 @@ it("announces a new release once, after first recording the current one", async 
     "GET https://api.github.com/repos/acme/widgets/releases/latest": () =>
       json({ tag_name: tag, name: tag, html_url: `https://github.com/acme/widgets/releases/${tag}`, body: "Notes", published_at: T0 }),
     [PULLS]: () => pulls([]),
-    [WEBHOOK]: () => new Response(null, { status: 204 }),
+    [CHANNEL_POST]: () => new Response(null, { status: 204 }),
   });
-  const e = withEnv({ DISCORD_WEBHOOK_RELEASES: hook("releases") });
+  await announceTo({ releases: "releases" });
+  const e = env;
 
   await runCron(e, EVERYTHING);
   expect(posts(calls, "releases")).toHaveLength(0);
@@ -92,8 +92,9 @@ const feed = (...entries: [id: string, title: string][]) =>
 it("posts games that reach a new stage, each once, starting from what the feed already has", async () => {
   await setCursor(T0);
   let xml = feed(["stage:a:Menus", "Game A reaches Menus"]);
-  const calls = mockFetch({ [PULLS]: () => pulls([]), [WEBHOOK]: () => new Response(null, { status: 204 }) });
-  const e = withEnv({ DISCORD_WEBHOOK_GAMES: hook("games"), ASSETS: { fetch: async () => new Response(xml) } as unknown as Fetcher });
+  const calls = mockFetch({ [PULLS]: () => pulls([]), [CHANNEL_POST]: () => new Response(null, { status: 204 }) });
+  await announceTo({ games: "games" });
+  const e = withEnv({ ASSETS: { fetch: async () => new Response(xml) } as unknown as Fetcher });
 
   await runCron(e, EVERYTHING);
   expect(posts(calls, "games")).toHaveLength(0);
@@ -123,7 +124,7 @@ it("rebuilds the site after a user-facing merge, but not after a test-only one",
 
   calls = mockFetch({
     [PULLS]: () => pulls([{ ...pull(3, at(3)), title: "feat(libkernel): implement ksem" }]),
-    [WEBHOOK]: () => new Response(null, { status: 204 }),
+    [CHANNEL_POST]: () => new Response(null, { status: 204 }),
     [DISPATCH]: () => new Response(null, { status: 204 }),
   });
   await runCron(rebuilding(), POLL_ONLY);
@@ -155,8 +156,9 @@ it("posts each finished day's progress summary once, never today's", async () =>
   await setCursor(T0);
   const digest = (day: string) => [`digest:${day}`, `Progress on ${day}: 100 changes merged`] as [string, string];
   let xml = feed(digest("2026-09-30"));
-  const calls = mockFetch({ [PULLS]: () => pulls([]), [WEBHOOK]: () => new Response(null, { status: 204 }) });
-  const e = withEnv({ DISCORD_WEBHOOK_PROGRESS: hook("progress"), ASSETS: { fetch: async () => new Response(xml) } as unknown as Fetcher });
+  const calls = mockFetch({ [PULLS]: () => pulls([]), [CHANNEL_POST]: () => new Response(null, { status: 204 }) });
+  await announceTo({ digest: "progress" });
+  const e = withEnv({ ASSETS: { fetch: async () => new Response(xml) } as unknown as Fetcher });
 
   await runCron(e, EVERYTHING);
   expect(posts(calls, "progress")).toHaveLength(0);
@@ -177,9 +179,10 @@ it("posts feed entries one by one, so a failure partway through never repeats th
   let fail = "";
   const calls = mockFetch({
     [PULLS]: () => pulls([]),
-    [WEBHOOK]: (call) => (fail && call.body.includes(fail) ? new Response(null, { status: 400 }) : new Response(null, { status: 204 })),
+    [CHANNEL_POST]: (call) => (fail && call.body.includes(fail) ? new Response(null, { status: 400 }) : new Response(null, { status: 204 })),
   });
-  const e = withEnv({ DISCORD_WEBHOOK_GAMES: hook("games"), ASSETS: { fetch: async () => new Response(xml) } as unknown as Fetcher });
+  await announceTo({ games: "games" });
+  const e = withEnv({ ASSETS: { fetch: async () => new Response(xml) } as unknown as Fetcher });
   await runCron(e, EVERYTHING);
   xml = feed(["stage:c:Ingame", "C reaches Ingame"], ["stage:b:Ingame", "B reaches Ingame"], ["stage:a:Menus", "A reaches Menus"]);
   fail = "C reaches";
@@ -194,7 +197,7 @@ it("keeps a rebuild request made in the quiet period, and sends it once the peri
   await setCursor(T0);
   const calls = mockFetch({
     [PULLS]: () => pulls([{ ...pull(2, at(2)), title: "feat(libc): add strtold" }]),
-    [WEBHOOK]: () => new Response(null, { status: 204 }),
+    [CHANNEL_POST]: () => new Response(null, { status: 204 }),
     [DISPATCH]: () => new Response(null, { status: 204 }),
   });
   await env.SITE_DB!.prepare("INSERT INTO site_kv (key, value) VALUES ('rebuild_at', ?)").bind(String(Math.floor(Date.now() / 1000))).run();
@@ -213,17 +216,19 @@ it("tells members who follow a game when it reaches a new stage, and forgets tho
   let xml = feed(["stage:a:Menus", "Game A reaches Menus"]);
   const calls = mockFetch({
     [PULLS]: () => pulls([]),
-    [WEBHOOK]: () => new Response(null, { status: 204 }),
     // d2 doesn't accept messages from server members.
     "POST https://discord.com/api/v10/users/@me/channels": (c) => (JSON.parse(c.body).recipient_id === "d2" ? json({ code: 50007 }, 403) : json({ id: `dm-${JSON.parse(c.body).recipient_id}` })),
-    "POST https://discord.com/api/v10/channels/": () => json({ id: "m1" }),
+    // The announcement, and the direct messages in each member's DM channel.
+    [CHANNEL_POST]: () => json({ id: "m1" }),
   });
-  const e = withEnv({ DISCORD_WEBHOOK_GAMES: hook("games"), ASSETS: { fetch: async () => new Response(xml) } as unknown as Fetcher });
+  await announceTo({ games: "games" });
+  const e = withEnv({ ASSETS: { fetch: async () => new Response(xml) } as unknown as Fetcher });
   await runCron(e, EVERYTHING);
   xml = feed(["stage:b:Ingame", "Game B reaches Ingame"], ["stage:a:Menus", "Game A reaches Menus"]);
   await runCron(e, EVERYTHING);
 
-  const messages = calls.filter((c) => c.url.startsWith("https://discord.com/api/v10/channels/"));
+  expect(posts(calls, "games").map((p) => p.embeds[0].title)).toEqual(["Game B reaches Ingame"]);
+  const messages = calls.filter((c) => c.url.startsWith("https://discord.com/api/v10/channels/dm-"));
   expect(messages.map((c) => c.url)).toEqual(["https://discord.com/api/v10/channels/dm-d1/messages"]);
   expect(JSON.parse(messages[0]!.body).embeds[0].title).toBe("Game B reaches Ingame");
   expect(messages[0]!.auth).toBe(`Bot ${env.DISCORD_BOT_TOKEN}`);
@@ -262,9 +267,10 @@ it("a release post links its downloads and sums up what was merged since the rel
         assets: [{ name: "relinker-v0.1.4", browser_download_url: "https://dl.test/linux", size: 5_242_880 }],
       }),
     [PULLS]: () => pulls([]),
-    [WEBHOOK]: () => new Response(null, { status: 204 }),
+    [CHANNEL_POST]: () => new Response(null, { status: 204 }),
   });
-  const e = withEnv({ DISCORD_WEBHOOK_RELEASES: hook("releases"), ASSETS: { fetch: async () => new Response(siteFile({ tag: "v0.1.3", published: "2026-09-10T00:00:00Z" })) } as unknown as Fetcher });
+  await announceTo({ releases: "releases" });
+  const e = withEnv({ ASSETS: { fetch: async () => new Response(siteFile({ tag: "v0.1.3", published: "2026-09-10T00:00:00Z" })) } as unknown as Fetcher });
   await runCron(e, EVERYTHING);
   tag = "v0.1.4";
   await runCron(e, EVERYTHING);
@@ -278,9 +284,9 @@ it("posts a weekly summary against the week before, after first recording where 
   await setCursor(T0);
   forgetSiteData();
   let file = siteFile({ tag: "v0.1.3", published: "2026-09-10T00:00:00Z" });
-  const calls = mockFetch({ [PULLS]: () => pulls([]), [WEBHOOK]: () => new Response(null, { status: 204 }) });
+  const calls = mockFetch({ [PULLS]: () => pulls([]), [CHANNEL_POST]: () => new Response(null, { status: 204 }) });
+  await announceTo({ digest: "digest" });
   const e = withEnv({
-    DISCORD_WEBHOOK_DIGEST: hook("digest"),
     ASSETS: { fetch: async (url: string) => new Response(String(url).endsWith("games.xml") ? feed(["stage:a:Ingame", "Game A reaches Ingame"]) : file) } as unknown as Fetcher,
   });
   // A Wednesday: only records. Then the next Monday at 01:30, after the site gained 30 functions.
@@ -298,30 +304,29 @@ it("posts a weekly summary against the week before, after first recording where 
   expect(fields[3]).toEqual({ name: "Moved up", value: "[Game A reaches Ingame](https://site.test/compatibility/stage:a:Ingame)" });
 });
 
-it("posts in the channel picked with /announce, as the bot, instead of through the webhook", async () => {
+it("posts in the channel picked with /announce, as the bot", async () => {
   await setCursor(T0);
-  await setSetting(env, "g1", "announce", { merges: "news" });
+  await announceTo({ merges: "news" });
   const calls = mockFetch({ [PULLS]: () => pulls([pull(2, at(2))]), [CHANNEL_POST]: () => json({ id: "m1" }) });
   await runCron(env, POLL_ONLY);
-  const sent = channelPosts(calls, "news");
-  expect(sent.map((p) => p.embeds[0].title)).toEqual(["#2 libkernel: PR 2"]);
+  expect(posts(calls, "news").map((p) => p.embeds[0].title)).toEqual(["#2 libkernel: PR 2"]);
   expect(calls.find((c) => c.url.includes("/channels/news/"))!.auth).toBe(`Bot ${env.DISCORD_BOT_TOKEN}`);
-  expect(calls.some((c) => c.url.includes("/webhooks/"))).toBe(false);
 });
 
-it("sends a kind without a channel where it falls back to, and otherwise through its old webhook", async () => {
-  await setSetting(env, "g1", "announce", { digest: "daily" });
-  const ctx = await makeCtx(withEnv({ DISCORD_WEBHOOK_RELEASES: hook("releases"), DISCORD_WEBHOOK_GAMES: undefined }));
-  expect(await targets(ctx, "weekly")).toEqual([{ channel: "daily" }]);
-  expect(await targets(ctx, "releases")).toEqual([{ webhook: hook("releases") }]);
+it("sends a kind without a channel where it falls back to, and posts nothing without one", async () => {
+  await announceTo({ digest: "daily" });
+  await setSetting(env, "g1", "announce", { digest: "daily", releases: "news" });
+  const ctx = await makeCtx(env);
+  expect(await targets(ctx, "weekly")).toEqual(["daily"]);
+  expect(await targets(ctx, "releases")).toEqual(["news"]);
   expect(await targets(ctx, "games")).toEqual([]);
 });
 
 it("skips a channel the bot can't post in, without holding up the merges after it", async () => {
   await setCursor(T0);
-  await setSetting(env, "g1", "announce", { merges: "locked" });
+  await announceTo({ merges: "locked" });
   const calls = mockFetch({ [PULLS]: () => pulls([pull(3, at(3)), pull(2, at(2))]), [CHANNEL_POST]: () => json({ message: "Missing Access" }, 403) });
   await runCron(env, POLL_ONLY);
-  expect(channelPosts(calls, "locked")).toHaveLength(2);
+  expect(posts(calls, "locked")).toHaveLength(2);
   expect(await env.DB.prepare("SELECT number FROM merges ORDER BY number").all()).toMatchObject({ results: [{ number: 2 }, { number: 3 }] });
 });

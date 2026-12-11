@@ -370,10 +370,11 @@ it("proxies only the converter's archives, as downloads", async () => {
   expect(zip.headers.get("x-content-type-options")).toBe("nosniff");
 });
 
-it("lists the site database's applied migrations, for a deploy to check against", async () => {
+it("lists each database's applied migrations, for a deploy to check against", async () => {
   const res = await call("/api/schema");
   expect(res.status).toBe(200);
-  const { migrations } = await res.json<{ migrations: string[] }>();
+  const { migrations, bot } = await res.json<{ migrations: string[]; bot: string[] }>();
   expect(migrations[0]).toMatch(/^0001_/);
   expect(migrations).toContain("0006_verified.sql");
+  expect(bot).toContain("0006_votes.sql");
 });

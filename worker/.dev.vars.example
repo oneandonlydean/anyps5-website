@@ -1,9 +1,13 @@
+# Secrets for a local `wrangler dev` of the Worker, copied to worker/.dev.vars (not committed).
+# Site sign-in: a GitHub OAuth app with the callback http://localhost:8787/auth/github/callback
+SITE_GITHUB_CLIENT_ID=
+SITE_GITHUB_CLIENT_SECRET=
+# The bot: only in the production environment, which also has its database. Not needed for the site.
 DISCORD_CLIENT_ID=
 DISCORD_CLIENT_SECRET=
 DISCORD_BOT_TOKEN=
 GITHUB_CLIENT_ID=
 GITHUB_CLIENT_SECRET=
 GITHUB_TOKEN=
-DISCORD_WEBHOOK_URL=
 # openssl rand -base64 32
 TOKEN_KEY=

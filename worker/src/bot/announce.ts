@@ -11,8 +11,7 @@ import { releaseMessage, weekFigures, weekMessage, weekOf, type WeekFigures } fr
  * what counts as progress: features, fixes and speed-ups go to the merges channel, everything else to the dev
  * channel if one is set. Releases, game stage rises and the summaries have channels of their own.
  *
- * An admin picks each channel with /announce, and the bot posts there itself. The webhook secrets the bot used before
- * (DISCORD_WEBHOOK_*) still work for a kind until a server picks a channel for it.
+ * An admin picks each channel with /announce, and the bot posts there itself. A kind without a channel isn't posted.
  */
 
 /** Each kind of announcement, as /announce names it. */
@@ -29,47 +28,25 @@ export const ANNOUNCE_KINDS: Record<AnnounceKind, string> = {
 /** A kind without a channel of its own goes with this one. */
 export const ANNOUNCE_FALLBACK: Partial<Record<AnnounceKind, AnnounceKind>> = { weekly: "digest" };
 
-/** The webhook a kind used before /announce. */
-export function legacyWebhook(env: Env, kind: AnnounceKind): string | undefined {
-  const hooks: Record<AnnounceKind, (string | undefined)[]> = {
-    merges: [env.DISCORD_WEBHOOK_PROGRESS, env.DISCORD_WEBHOOK_URL],
-    dev: [env.DISCORD_WEBHOOK_DEV],
-    releases: [env.DISCORD_WEBHOOK_RELEASES],
-    games: [env.DISCORD_WEBHOOK_GAMES],
-    digest: [env.DISCORD_WEBHOOK_DIGEST, env.DISCORD_WEBHOOK_PROGRESS],
-    libraries: [env.DISCORD_WEBHOOK_LIBRARIES],
-    weekly: [env.DISCORD_WEBHOOK_WEEKLY, env.DISCORD_WEBHOOK_DIGEST, env.DISCORD_WEBHOOK_PROGRESS],
-  };
-  return hooks[kind].find(Boolean);
-}
-
-export type Target = { channel: string } | { webhook: string };
-
-/** Where a kind is posted: every server's channel for it, or else its old webhook. Empty means it isn't announced. */
-export async function targets(ctx: Ctx, kind: AnnounceKind): Promise<Target[]> {
+/** The channels a kind is posted in, one per server that picked one. Empty means it isn't announced. */
+export async function targets(ctx: Ctx, kind: AnnounceKind): Promise<string[]> {
   const { results } = await ctx.env.DB.prepare("SELECT value FROM guild_settings WHERE key = 'announce'").all<{ value: string }>();
   const fallback = ANNOUNCE_FALLBACK[kind];
   const channels = results
     .map((r) => JSON.parse(r.value) as AnnounceChannels)
     .map((a) => a[kind] ?? (fallback ? a[fallback] : undefined))
     .filter((c): c is string => Boolean(c));
-  if (channels.length) return [...new Set(channels)].map((channel) => ({ channel }));
-  const webhook = legacyWebhook(ctx.env, kind);
-  return webhook ? [{ webhook }] : [];
+  return [...new Set(channels)];
 }
 
 /**
- * Posts one announcement everywhere it goes. A channel the bot can't post in is logged and skipped; any other failure
- * throws, and the caller retries on the next run.
+ * Posts one announcement in every channel it goes to. A channel the bot can't post in is logged and skipped; any other
+ * failure throws, and the caller retries on the next run.
  */
-async function post(ctx: Ctx, kind: AnnounceKind, to: Target[], message: Record<string, unknown>): Promise<void> {
-  for (const target of to) {
-    if ("webhook" in target) {
-      await discord.postWebhook(ctx, `discord ${kind} webhook`, target.webhook, message);
-      continue;
-    }
-    const status = await discord.postChannel(ctx, `discord ${kind} post`, target.channel, message);
-    if (status === 403 || status === 404) log("announce_channel_unusable", { kind, channel: target.channel, status });
+async function post(ctx: Ctx, kind: AnnounceKind, channels: string[], message: Record<string, unknown>): Promise<void> {
+  for (const channel of channels) {
+    const status = await discord.postChannel(ctx, `discord ${kind} post`, channel, message);
+    if (status === 403 || status === 404) log("announce_channel_unusable", { kind, channel, status });
   }
 }
 

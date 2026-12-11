@@ -1,4 +1,4 @@
-import { ANNOUNCE_FALLBACK, ANNOUNCE_KINDS, legacyWebhook } from "./announce";
+import { ANNOUNCE_FALLBACK, ANNOUNCE_KINDS } from "./announce";
 import { indexRules, scan, type Filter } from "./automod-rules";
 import { baseUrl, log, type Env } from "./env";
 import { links, siteData, type SiteData } from "./site-data";
@@ -153,21 +153,13 @@ export async function settingsCommand(env: Env, i: Interaction): Promise<Respons
     const kind = text(options, "type") as AnnounceKind;
     if (name === "set") {
       const channel = String(value(options, "channel"));
-      const replaced = !channels[kind] && legacyWebhook(env, kind);
       await setSetting(env, guild, "announce", { ...channels, [kind]: channel });
-      return privately(
-        [
-          `**${ANNOUNCE_KINDS[kind]}** now go to <#${channel}>, posted by the bot. It needs **View Channel**, **Send Messages** and **Embed Links** there.`,
-          replaced ? "They went through a webhook until now; that webhook isn't used for them any more." : "",
-        ]
-          .filter(Boolean)
-          .join("\n"),
-      );
+      return privately(`**${ANNOUNCE_KINDS[kind]}** now go to <#${channel}>, posted by the bot. It needs **View Channel**, **Send Messages** and **Embed Links** there.`);
     }
     if (name === "off") {
       delete channels[kind];
       await setSetting(env, guild, "announce", channels);
-      return privately(`Stopped posting ${ANNOUNCE_KINDS[kind].toLowerCase()} here.${legacyWebhook(env, kind) ? " The webhook set up before /announce still posts them; remove its secret to stop it." : ""}`);
+      return privately(`Stopped posting ${ANNOUNCE_KINDS[kind].toLowerCase()}.`);
     }
     return privately(
       (Object.keys(ANNOUNCE_KINDS) as AnnounceKind[])
@@ -179,9 +171,7 @@ export async function settingsCommand(env: Env, i: Interaction): Promise<Respons
               ? `with the ${ANNOUNCE_KINDS[fallback].toLowerCase()} in <#${channels[fallback]}>`
               : k === "libraries" && channels.digest
                 ? "in the daily summary"
-                : legacyWebhook(env, k)
-                  ? "a webhook (set up before /announce)"
-                  : "off";
+                : "off";
           return `**${ANNOUNCE_KINDS[k]}:** ${where}`;
         })
         .join("\n"),
