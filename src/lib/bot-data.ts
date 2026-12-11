@@ -4,7 +4,7 @@ import { strings } from "../i18n";
 import { buildLabel, reportBuild, uploadBuild, type BuildData, type Tested } from "./builds";
 import { gameSeries } from "./compat-history";
 import { getBuilds, getGames, getNeeds, getRetest, getScreenshots, getTested, getTrackedGames } from "./data";
-import { loadBotText } from "./load";
+import { loadBotText, loadGenerated } from "./load";
 import { openFunctions, tallyWanted } from "./needs";
 import { newReportUrl } from "./site";
 import { stageRank, type StageOrNone } from "./stages";
@@ -245,6 +245,7 @@ async function build() {
     getScreenshots(),
     guide(),
   ]);
+  const code = await loadGenerated<{ total: number; commits?: number; people: { login: string; contributions: number }[] }>("contributors.json", { total: 0, people: [] });
   const now = Date.now();
   // Games per stage now, a week ago and a month ago (or the first day there is, while there are fewer).
   const series = gameSeries(games, compatHistory, new Date(now).toISOString().slice(0, 10)).days;
@@ -299,6 +300,15 @@ async function build() {
     },
     stages: { now: day(0)?.counts ?? {}, week: { date: day(7)?.date ?? null, counts: day(7)?.counts ?? {} }, month: { date: day(30)?.date ?? null, counts: day(30)?.counts ?? {} } },
     testers: testers(games, now),
+    /**
+     * Commits as the home page counts them: on the default branch, by everyone who authored one (people without a GitHub
+     * account included), and per GitHub login, for the bot to show next to merged pull requests.
+     */
+    commits: {
+      total: code.commits ?? code.people.reduce((n, p) => n + p.contributions, 0),
+      people: code.total,
+      byLogin: Object.fromEntries(code.people.map((p) => [p.login.toLowerCase(), p.contributions])),
+    },
     /** Games stuck on at least one missing function. */
     wantedGames: [...needs.values()].filter((n) => openFunctions(n).length > 0).length,
     wanted: tallyWanted(needs, openFunctions, (f) => f.name)

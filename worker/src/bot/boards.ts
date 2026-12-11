@@ -73,19 +73,31 @@ export async function mergeBoards(_req: Request, env: Env): Promise<Response> {
   );
 }
 
-async function contributors(env: Env, period: Period): Promise<Response> {
+/** Commits on the default branch, as the site's home page counts them; null for data built before they were added. */
+const codeOf = (data: SiteData | null) => data?.commits ?? null;
+
+async function contributors(env: Env, data: SiteData | null, period: Period): Promise<Response> {
   const results = await topContributors(env, period);
   const t = await mergeTotals(env);
   if (!results.length) return reply({ content: `No merged pull requests ${period === "all" ? "yet" : `in the ${PERIOD[period].toLowerCase()}`}.` });
-  const lines = results.map((r, i) => `${rank(i)} ${who(r.login, r.discord_id)}\n${counts({ all: r.total, month: r.month, week: r.week }, period, "merged")}`);
+  const code = codeOf(data);
+  const commitsOf = (login: string) => code?.byLogin[login.toLowerCase()];
+  const lines = results.map((r, i) => {
+    const c = commitsOf(r.login);
+    return `${rank(i)} ${who(r.login, r.discord_id)}\n${counts({ all: r.total, month: r.month, week: r.week }, period, "merged")}${c ? ` · ${num(c)} commits` : ""}`;
+  });
+  const summary = [
+    `**${num(t.total)}** merged pull requests from ${num(t.people)} people · **${num(t.month)}** in 30 days · **${num(t.week)}** in 7 days · ${num(t.active)} active this month`,
+    code ? `**${num(code.total)}** commits from ${num(code.people)} people` : null,
+  ];
   return reply({
     embeds: [
       {
         title: `Top contributors · ${PERIOD[period]}`,
         url: `https://github.com/${env.GITHUB_REPO}/graphs/contributors`,
-        description: `**${num(t.total)}** merged · **${num(t.month)}** in 30 days · **${num(t.week)}** in 7 days · ${num(t.people)} contributors, ${num(t.active)} active this month\n\n${lines.join("\n")}`,
+        description: `${summary.filter(Boolean).join("\n")}\n\n${lines.join("\n")}`,
         color: 0x8250df,
-        footer: { text: `${env.GITHUB_REPO} · /leaderboard testers for testers` },
+        footer: { text: `${env.GITHUB_REPO} · ranked by merged pull requests · /leaderboard testers for testers` },
       },
     ],
   });
@@ -125,8 +137,8 @@ async function testers(env: Env, data: SiteData, period: Period): Promise<Respon
 
 export async function leaderboard(env: Env, board: string, periodKey: string): Promise<Response> {
   const period: Period = periodKey in PERIOD ? (periodKey as Period) : "all";
-  if (board !== "testers") return withImage(env, `/bot/cards/contributors-${period}.jpg`, await contributors(env, period));
   const data = await siteData(env);
+  if (board !== "testers") return withImage(env, `/bot/cards/contributors-${period}.jpg`, await contributors(env, data, period));
   if (!data) return reply({ content: "The site's data isn't available right now. Try again in a minute.", flags: 64 });
   return withImage(env, `/bot/cards/testers-${period}.jpg`, await testers(env, data, period));
 }
@@ -142,6 +154,8 @@ export async function stats(env: Env): Promise<Response> {
     { name: "Merged pull requests", value: `**${num(t.total)}** in all\n${num(t.month)} in 30 days · ${num(t.week)} in 7 days`, inline: true },
     { name: "Contributors", value: `**${num(t.people)}** in all\n${num(t.active)} active this month · ${num(members ?? 0)} linked here`, inline: true },
   ];
+  const code = codeOf(data);
+  if (code) fields.push({ name: "Commits", value: `**${num(code.total)}** in all\nfrom ${num(code.people)} people`, inline: true });
   if (data?.libraries) {
     const groups = data.libraries.groups.filter((g) => g.total > 0);
     const complete = groups.filter((g) => g.done === g.total).length;

@@ -95,6 +95,8 @@ export interface SiteData {
     totals: { testers: number; reports: number; uploads: number; month: number; week: number };
     people: { login: string; reports: number; uploads: number; games: number; month: number; week: number; last: string }[];
   };
+  /** Commits on the default branch, as the home page counts them; missing from data built before it was added. */
+  commits?: { total: number; people: number; byLogin: Record<string, number> };
   wanted: { name: string; library: string; games: string[] }[];
   release: {
     tag: string;

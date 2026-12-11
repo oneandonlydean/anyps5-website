@@ -88,7 +88,7 @@ it("/leaderboard ranks everyone in the history, linked or not, without bots or p
   expect(all.embeds[0].title).toBe("Top contributors · All time");
   // Bots are left out of the totals and the ranking; a deleted account counts in the merges but not as a contributor.
   expect(all.embeds[0].description).toBe(
-    "**6** merged · **5** in 30 days · **2** in 7 days · 2 contributors, 2 active this month\n\n" +
+    "**6** merged pull requests from 2 people · **5** in 30 days · **2** in 7 days · 2 active this month\n\n" +
       "🥇 **[bob](<https://github.com/bob>)**\n**3** merged · 3 this month · 0 this week\n" +
       "🥈 **[alice](<https://github.com/alice>)** <@d1>\n**2** merged · 1 this month · 1 this week",
   );

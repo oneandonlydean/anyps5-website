@@ -282,6 +282,11 @@ export async function profile(env: Env, data: SiteData | null, caller: string, m
   githubId ??= (await env.DB.prepare("SELECT author_id FROM merges WHERE lower(author_login) = lower(?) AND author_id IS NOT NULL ORDER BY merged_at DESC LIMIT 1").bind(github).first<number>("author_id")) ?? null;
 
   const fields: { name: string; value: string; inline: boolean }[] = [];
+  // Commits on the default branch, as the home page counts them; the site lists the 500 or so people with the most.
+  const commits = data?.commits?.byLogin[github.toLowerCase()] ?? 0;
+  const commitLine = commits
+    ? `**[${plural(commits, "commit")}](<https://github.com/${env.GITHUB_REPO}/commits?author=${encodeURIComponent(github)}>)** · #${Object.values(data!.commits!.byLogin).filter((n) => n > commits).length + 1} of ${num(data!.commits!.people)} by commits`
+    : null;
   if (githubId !== null) {
     const mine = (await env.DB.prepare(
       "SELECT count(*) AS total, coalesce(sum(merged_at >= ?2), 0) AS month, coalesce(sum(merged_at >= ?3), 0) AS week FROM merges WHERE author_id = ?1",
@@ -305,6 +310,7 @@ export async function profile(env: Env, data: SiteData | null, caller: string, m
           [
             `**[${plural(mine.total, "merged pull request")}](<${list}>)** · #${ahead + 1} of ${num(people)} contributors`,
             `${num(mine.month)} in the last 30 days · ${num(mine.week)} in the last 7`,
+            ...(commitLine ? [commitLine] : []),
             ...latest.map((m) => `- [#${m.number}](<https://github.com/${env.GITHUB_REPO}/pull/${m.number}>) ${m.title.slice(0, 80)} · ${when(m.merged_at)}`),
           ].join("\n"),
         ),
@@ -312,6 +318,7 @@ export async function profile(env: Env, data: SiteData | null, caller: string, m
       });
     }
   }
+  if (!fields.length && commitLine) fields.push({ name: "Contributions", value: commitLine, inline: false });
   const people = data?.testers.people ?? [];
   const at = people.findIndex((p) => p.login.toLowerCase() === github.toLowerCase());
   if (at >= 0) {
@@ -328,7 +335,7 @@ export async function profile(env: Env, data: SiteData | null, caller: string, m
       inline: false,
     });
   }
-  if (!fields.length) return privately(`No merged pull requests or test reports from **${github}** yet.`);
+  if (!fields.length) return privately(`No merged pull requests, commits or test reports from **${github}** yet.`);
   return reply({
     embeds: [
       {

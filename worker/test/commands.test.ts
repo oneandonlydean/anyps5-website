@@ -102,6 +102,7 @@ const DATA: SiteData = {
       { login: "Bob", reports: 1, uploads: 1, games: 1, month: 2, week: 1, last: "2026-11-01T00:00:00Z" },
     ],
   },
+  commits: { total: 120, people: 5, byLogin: { alice: 30, carol: 50, dave: 7 } },
   wanted: [{ name: "scePadSetLightBar", library: "Pad", games: ["Astro Bot", "Astro's Playroom"] }],
   release: {
     tag: "v0.1.4",
@@ -394,9 +395,10 @@ it("/leaderboard testers ranks reporters by period, with linked members named", 
 
 it("/stats sums up the project", async () => {
   const embed = (await run("stats")).data.embeds[0];
-  expect(embed.fields.map((f: any) => f.name)).toEqual(["Merged pull requests", "Contributors", "System libraries", "Shader recompiler", "Games", "Testing", "Latest release"]);
-  expect(embed.fields[2].value).toContain("50 implemented of 200 declared functions\n1 of 4 libraries complete, 3 started");
-  expect(embed.fields[4].value).toBe("**2** listed\n2 tested · 1 reach gameplay · 0 playable");
+  expect(embed.fields.map((f: any) => f.name)).toEqual(["Merged pull requests", "Contributors", "Commits", "System libraries", "Shader recompiler", "Games", "Testing", "Latest release"]);
+  expect(embed.fields[2].value).toBe("**120** in all\nfrom 5 people");
+  expect(embed.fields[3].value).toContain("50 implemented of 200 declared functions\n1 of 4 libraries complete, 3 started");
+  expect(embed.fields[5].value).toBe("**2** listed\n2 tested · 1 reach gameplay · 0 playable");
 });
 
 it("/rule shows one rule, with rules suggested by number or title", async () => {
@@ -483,9 +485,18 @@ it("/profile shows contributions and testing, by linked member or GitHub login",
   expect(mine.fields[0].value).toContain("2 merged pull requests](<https://github.com/acme/widgets/pulls?q=");
   expect(mine.fields[0].value).toContain("#2 of 2 contributors\n1 in the last 30 days · 1 in the last 7");
   expect(mine.fields[1].value).toContain("**4 reports** on 3 games · #1 of 2 testers");
+  // Commits as the home page counts them, ranked among everyone with commits.
+  expect(mine.fields[0].value).toContain("**[30 commits](<https://github.com/acme/widgets/commits?author=alice>)** · #2 of 5 by commits");
   // By login: a tester who isn't linked, and someone with only merges.
   expect((await run("profile", { github: "bob" })).data.embeds[0].fields.map((f: any) => f.name)).toEqual(["Testing"]);
   expect((await run("profile", { github: "carol" })).data.embeds[0].fields[0].value).toContain("#1 of 2 contributors");
-  expect((await run("profile", { github: "nobody" })).data).toMatchObject({ flags: 64, content: "No merged pull requests or test reports from **nobody** yet." });
+  // Commits without a merged pull request (pushed straight to the branch) still make a profile.
+  expect((await run("profile", { github: "dave" })).data.embeds[0].fields).toEqual([{ name: "Contributions", value: expect.stringContaining("7 commits"), inline: false }]);
+  expect((await run("profile", { github: "nobody" })).data).toMatchObject({ flags: 64, content: "No merged pull requests, commits or test reports from **nobody** yet." });
+  // The contributor board shows commits beside merged pull requests.
+  const board = (await run("leaderboard")).data.embeds[0].description;
+  expect(board).toContain("**5** merged pull requests from 2 people");
+  expect(board).toContain("\n**120** commits from 5 people\n\n");
+  expect(board).toContain("**3** merged · 3 this month · 3 this week · 50 commits");
   expect((await run("profile", {}, "d2")).data).toMatchObject({ flags: 64, content: expect.stringContaining("You haven't linked a GitHub account") });
 });
