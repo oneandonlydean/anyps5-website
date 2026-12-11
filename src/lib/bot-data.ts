@@ -287,7 +287,8 @@ async function build() {
       done: progress.libraries.done,
       total: progress.libraries.total,
       groups: progress.libraries.groups.map((l) => ({ name: l.label, done: l.done, total: l.total })),
-      milestones: (libraryHistory?.milestones ?? []).slice(0, MILESTONES_SHOWN),
+      // The record keeps them oldest first; /progress lists the newest.
+      milestones: [...(libraryHistory?.milestones ?? [])].sort((a, b) => b.date.localeCompare(a.date)).slice(0, MILESTONES_SHOWN),
     },
     shaders: coverage && {
       decoded: coverage.instructions.decoded,
