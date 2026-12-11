@@ -9,9 +9,28 @@ function authToken(): string {
   return token;
 }
 
+/** GitHub answers a busy moment with a 5xx (often an HTML error page); a few seconds later it answers again. */
+const RETRY_AFTER_MS = [5_000, 15_000, 30_000];
+
+/** fetch, trying again after a server error or a dropped connection, so one bad moment doesn't fail a data refresh. */
+async function github(url: string, init: RequestInit): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const wait = RETRY_AFTER_MS[attempt];
+    try {
+      const response = await fetch(url, init);
+      if (response.status < 500 || wait === undefined) return response;
+      console.warn(`GitHub answered ${response.status}; trying again in ${wait / 1000}s`);
+    } catch (error) {
+      if (wait === undefined) throw error;
+      console.warn(`GitHub request failed (${String(error)}); trying again in ${wait / 1000}s`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, wait));
+  }
+}
+
 /** With `partial`, field-level errors (such as an unknown issue number) are dropped instead of thrown. */
 export async function graphql<T>(query: string, variables: Record<string, unknown> = {}, partial = false): Promise<T> {
-  const response = await fetch("https://api.github.com/graphql", {
+  const response = await github("https://api.github.com/graphql", {
     method: "POST",
     headers: { Authorization: `bearer ${authToken()}`, "Content-Type": "application/json" },
     body: JSON.stringify({ query, variables }),
@@ -23,7 +42,7 @@ export async function graphql<T>(query: string, variables: Record<string, unknow
 }
 
 export async function rest<T>(path: string): Promise<T> {
-  const response = await fetch(`https://api.github.com${path}`, {
+  const response = await github(`https://api.github.com${path}`, {
     headers: { Authorization: `bearer ${authToken()}`, Accept: "application/vnd.github+json" },
   });
   if (!response.ok) throw new Error(`GitHub ${path} ${response.status}`);
@@ -32,7 +51,7 @@ export async function rest<T>(path: string): Promise<T> {
 
 /** The number of items a list endpoint holds, read from the last page link of a one-item-per-page request. */
 export async function restCount(path: string): Promise<number> {
-  const response = await fetch(`https://api.github.com${path}${path.includes("?") ? "&" : "?"}per_page=1`, {
+  const response = await github(`https://api.github.com${path}${path.includes("?") ? "&" : "?"}per_page=1`, {
     headers: { Authorization: `bearer ${authToken()}`, Accept: "application/vnd.github+json" },
   });
   if (!response.ok) throw new Error(`GitHub ${path} ${response.status}`);

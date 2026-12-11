@@ -48,13 +48,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          release=$(gh api "repos/$UPSTREAM/releases/latest" --jq .tag_name)
+          # GitHub sometimes answers with an error page for a moment; try again before failing the run.
+          ghapi() { for wait in 5 15 30; do gh api "$@" && return; echo "gh api failed; trying again in ${wait}s" >&2; sleep "$wait"; done; gh api "$@"; }
+          release=$(ghapi "repos/$UPSTREAM/releases/latest" --jq .tag_name)
           progress=$(curl -fsSI https://boykopovar.github.io/AnyPS5/progress.json | grep -i '^etag' || true)
-          shaders=$(gh api "repos/$UPSTREAM/commits?path=core/shader&per_page=1" --jq '.[0].sha')
-          libraries=$(gh api "repos/$UPSTREAM/commits?path=core/libs/prx&per_page=1" --jq '.[0].sha')
+          shaders=$(ghapi "repos/$UPSTREAM/commits?path=core/shader&per_page=1" --jq '.[0].sha')
+          libraries=$(ghapi "repos/$UPSTREAM/commits?path=core/libs/prx&per_page=1" --jq '.[0].sha')
           # Uploads and maintainer actions too, so a scheduled check that replaced a queued data rebuild still builds.
           uploads=$(curl -fsS "$SITE_API/api/export" | jq -cS '{uploads, hidden}' | sha256sum | cut -c1-16 || echo unavailable)
-          reports=$(gh api graphql -f query='query { repository(owner: "boykopovar", name: "AnyPS5") {
+          reports=$(ghapi graphql -f query='query { repository(owner: "boykopovar", name: "AnyPS5") {
             discussions(first: 1, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { updatedAt } } } }' \
             --jq '.data.repository.discussions.nodes[0].updatedAt')
           echo "release=$release progress=$progress shaders=$shaders libraries=$libraries reports=$reports uploads=$uploads site=$GITHUB_SHA"
