@@ -56,6 +56,8 @@ export async function runJob(bot: Bot, job: Job): Promise<{ job: Job; delay: num
       check("discord member role", status);
       return [];
     }
+    case "memberlog":
+      return memberLog(bot, job);
     case "unreact": {
       const status = await bot.status("discord reaction remove", "DELETE", `/channels/${job.channel}/messages/${job.message}/reactions/${job.emoji}/${job.user}`);
       check("discord reaction remove", status);
@@ -180,5 +182,56 @@ async function honeypot(bot: Bot, job: Extract<Job, { kind: "honeypot" }>): Prom
   const c = await addCase(env, { guild_id: job.guild, action: soft ? "kick" : "ban", user_id: job.user.id, moderator_id: env.DISCORD_CLIENT_ID, reason: HONEYPOT_REASON, duration: null });
   if (soft) await bot.status("discord unban", "DELETE", `/guilds/${job.guild}/bans/${job.user.id}`, undefined, "Automod (honeypot): softban, so they can rejoin");
   await logCase(bot, c, job.user);
+  return [];
+}
+
+const AUDIT_KICK = 20;
+const AUDIT_MEMBER_UPDATE = 24;
+const AUDIT_MEMBER_ROLES = 25;
+/** An audit log entry this close to the change is taken to be it. */
+const AUDIT_WINDOW = 30;
+/** When a Discord id was made, in seconds. */
+const idTime = (id: string) => Number((BigInt(id) >> 22n) + 1420070400000n) / 1000;
+
+interface AuditEntry {
+  id: string;
+  action_type: number;
+  target_id: string | null;
+  user_id: string;
+  reason?: string;
+}
+
+/**
+ * A member log entry, with who did it from the audit log: a member who left was kicked or banned, or someone else
+ * changed their roles, nickname or timeout. A kick from Discord's own menu becomes a case, as a ban does. Without an
+ * audit log entry (they left themselves, changed their own nickname, or the bot can't read the log), it's posted as it is.
+ */
+async function memberLog(bot: Bot, job: Extract<Job, { kind: "memberlog" }>): Promise<{ job: Job; delay: number }[]> {
+  const wanted = job.change === "left" ? [AUDIT_KICK, AUDIT_BAN] : [AUDIT_MEMBER_UPDATE, AUDIT_MEMBER_ROLES];
+  let entry: AuditEntry | undefined;
+  const res = await bot.call("discord audit log", "GET", `/guilds/${job.guild}/audit-logs?limit=25`);
+  if (res.ok) {
+    const { audit_log_entries } = await res.json<{ audit_log_entries: AuditEntry[] }>();
+    entry = audit_log_entries.find((e) => e.target_id === job.user.id && wanted.includes(e.action_type) && idTime(e.id) >= job.at - AUDIT_WINDOW);
+  } else await res.body?.cancel();
+
+  const [first] = job.message.embeds as Record<string, unknown>[];
+  const embed = { ...first };
+  if (entry && job.change === "left") {
+    const kicked = entry.action_type === AUDIT_KICK;
+    const roles = job.roles?.length ? `\nRoles: ${job.roles.map((r) => `<@&${r}>`).join(" ")}` : "";
+    embed.description = `**<@${job.user.id}> was ${kicked ? "kicked" : "banned"}** by <@${entry.user_id}>${entry.reason ? `\nReason: ${entry.reason}` : ""}${roles}`;
+    embed.color = kicked ? 0xe8743b : 0xda373c;
+  } else if (entry && entry.user_id !== job.user.id) {
+    embed.description = `${String(embed.description)}\nBy <@${entry.user_id}>${entry.reason ? ` · ${entry.reason}` : ""}`;
+  }
+  const posted = await bot.post(job.channel, { embeds: [embed] });
+  if ("status" in posted) check("discord post", posted.status);
+  // After posting, so a retried post never makes the case twice. The bot's own kicks (/kick) are cases already, under
+  // the moderator who ran it.
+  if (entry?.action_type === AUDIT_KICK && job.change === "left" && entry.user_id !== bot.env.DISCORD_CLIENT_ID) {
+    const c = await addCase(bot.env, { guild_id: job.guild, action: "kick", user_id: job.user.id, moderator_id: entry.user_id, reason: entry.reason ?? null, duration: null });
+    await logCase(bot, c, job.user);
+  }
   return [];
 }

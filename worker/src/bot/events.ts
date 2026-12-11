@@ -12,6 +12,11 @@ import { renderWelcome } from "./settings";
 
 export type Job =
   | { kind: "post"; channel: string; message: Record<string, unknown>; /** Deleted again after this many seconds. */ expires?: number }
+  /**
+   * A member log entry that says who did it, from the audit log: who kicked or banned a member who left, who changed
+   * their roles, nickname or timeout. Posted as it is if the audit log has nothing.
+   */
+  | { kind: "memberlog"; guild: string; channel: string; user: User; message: Record<string, unknown>; at: number; change: "left" | "updated"; roles?: string[] }
   | { kind: "delete"; channel: string; message: string; reason: string }
   | { kind: "role"; guild: string; user: string; role: string; reason: string; remove?: boolean }
   /** Takes a member's reaction off a message: a unique reaction panel's other choice. */
@@ -55,9 +60,11 @@ export interface KnownMember {
   nick: string | null;
   roles: string[];
   pending: boolean;
+  /** When their timeout ends; members saved before this was kept don't have it. */
+  timeout?: string | null;
 }
 
-const known = (m: Member): KnownMember => ({ nick: m.nick ?? null, roles: m.roles, pending: Boolean(m.pending) });
+const known = (m: Member): KnownMember => ({ nick: m.nick ?? null, roles: m.roles, pending: Boolean(m.pending), timeout: m.communication_disabled_until ?? null });
 
 export interface CachedMessage {
   id: string;
@@ -379,14 +386,15 @@ function logDeleted(world: World, guild: string, channelId: string, ids: string[
   });
 }
 
-function memberLog(world: World, guild: string, description: string, color: number, user: User): void {
+/** Audit log entries take a moment to appear, so who did it is looked up a little later. */
+const AUDIT_DELAY = 3;
+
+function memberLog(world: World, guild: string, description: string, color: number, user: User, audit?: { change: "left" | "updated"; roles?: string[] }): void {
   const channel = world.settings(guild)?.logs.members;
   if (!channel) return;
-  world.enqueue({
-    kind: "post",
-    channel,
-    message: { embeds: [{ author: { name: user.username }, description, color, footer: { text: `User ${user.id}` }, timestamp: new Date(world.now() * 1000).toISOString() }] },
-  });
+  const message = { embeds: [{ author: { name: user.username }, description, color, footer: { text: `User ${user.id}` }, timestamp: new Date(world.now() * 1000).toISOString() }] };
+  if (!audit) return world.enqueue({ kind: "post", channel, message });
+  world.enqueue({ kind: "memberlog", guild, channel, user, message, at: world.now(), ...audit }, AUDIT_DELAY);
 }
 
 // Members.
@@ -428,7 +436,7 @@ function onLeave(world: World, d: { guild_id: string; user: User }): void {
   const before = world.member(d.guild_id, d.user.id);
   world.forgetMember(d.guild_id, d.user.id);
   const roles = before?.roles.filter((r) => r !== d.guild_id) ?? [];
-  memberLog(world, d.guild_id, `**<@${d.user.id}> left**${roles.length ? `\nRoles: ${roles.map((r) => `<@&${r}>`).join(" ")}` : ""}`, COLORS.leave, d.user);
+  memberLog(world, d.guild_id, `**<@${d.user.id}> left**${roles.length ? `\nRoles: ${roles.map((r) => `<@&${r}>`).join(" ")}` : ""}`, COLORS.leave, d.user, { change: "left", roles });
   const leave = world.settings(d.guild_id)?.welcome.leave;
   if (leave && !d.user.bot) {
     world.enqueue({ kind: "post", channel: leave.channel, message: { content: renderWelcome(leave.message, d.user, state?.name ?? "the server", state?.memberCount) } });
@@ -447,7 +455,15 @@ function onUpdate(world: World, d: Member & { guild_id: string; user: User }): v
   const removed = before.roles.filter((r) => !d.roles.includes(r));
   if (added.length) changes.push(`Got ${added.map((r) => `<@&${r}>`).join(" ")}`);
   if (removed.length) changes.push(`Lost ${removed.map((r) => `<@&${r}>`).join(" ")}`);
-  if (changes.length) memberLog(world, d.guild_id, `**<@${d.user.id}> was updated**\n${changes.join("\n")}`, COLORS.member, d.user);
+  const until = d.communication_disabled_until ?? null;
+  const timedOut = until !== null && Date.parse(until) > world.now() * 1000;
+  // Discord sends no event when a timeout runs out, so only a timeout given or taken off is a change.
+  if ("timeout" in before && (before.timeout ?? null) !== until) {
+    const was = before.timeout !== null && before.timeout !== undefined && Date.parse(before.timeout) > world.now() * 1000;
+    if (timedOut) changes.push(`Timed out until <t:${Math.floor(Date.parse(until!) / 1000)}:f>`);
+    else if (was) changes.push("Timeout taken off");
+  }
+  if (changes.length) memberLog(world, d.guild_id, `**<@${d.user.id}> was updated**\n${changes.join("\n")}`, COLORS.member, d.user, { change: "updated" });
 }
 
 interface ReactionEvent {
