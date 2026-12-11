@@ -96,6 +96,45 @@ describe("piracy", () => {
   ])("leaves %j alone", (text) => expect(caught(text)).toBeUndefined());
 });
 
+describe("terms from the server's old Discord AutoMod rules", () => {
+  it.each(["cyberleek has it", "check hyperleek", "rom link pls", "link to the rom?", "send me the rom", "где скачать игру?", "скиньте ром", "ссылка на дамп есть?", "дай ссылку на rom"])(
+    "catches %j",
+    (text) => expect(filter(text)).toBe("piracy"),
+  );
+  it.each(["a sleek new menu", "how do I download dump tools for my own console", "the rugpull talk is boring", "leek soup recipe"])("leaves %j alone", (text) =>
+    expect(filter(text)).toBeUndefined(),
+  );
+});
+
+describe("asking where to get a game on the compatibility list", () => {
+  const listed = indexRules(RULES, ["Astro Bot", "Ratchet & Clank: Rift Apart", "Marvel's Spider-Man 2", "Control", "Demon's Souls"]);
+  const piracy = (content: string) => caught(content, {}, listed)?.filter;
+
+  it.each([
+    "where to download astro bot?",
+    "Where can I get Astro Bot",
+    "how do i download astro bot for free",
+    "where to find ratchet and clank pkg",
+    "where can i get ratchet & clank",
+    "where to download marvels spider man 2 on pc",
+    "where to download control?",
+    "where to get demon's souls",
+  ])("catches %j", (text) => expect(piracy(text)).toBe("piracy"));
+
+  it.each([
+    "how do i get astro bot running?",
+    "how do I get astro bot to boot past the logos",
+    "where can i get control of the camera",
+    "how do i get control?",
+    "where to download anyps5",
+    "where do i download the libraries for astro bot",
+    "astro bot runs great now",
+    "don't ask where to download astro bot",
+  ])("leaves %j alone", (text) => expect(piracy(text)).toBeUndefined());
+
+  it("knows no games until the list is loaded", () => expect(filter("where to download astro bot?")).toBeUndefined());
+});
+
 describe("quoting the rules", () => {
   it("never catches the server rules pasted whole", () => {
     expect(caught(RULES)).toBeUndefined();

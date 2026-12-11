@@ -264,6 +264,7 @@ async function build() {
       return {
         slug: g.slug,
         name: g.name,
+        kind: g.kind,
         ids: g.titleIds,
         stage: g.stage,
         cover: g.art?.cover ? hostArt(g.art.cover, 240) : null,

@@ -81,7 +81,7 @@ export function renderWelcome(template: string, user: { id: string; username: st
  * The server rules as text, so automod never catches someone quoting them: the rules in data/bot.yaml, and what's
  * posted in the given rules channels (embeds included, as rules are often posted). Also the FAQ's ETA answer.
  */
-export async function serverRules(env: Env, bot: Bot, channels: string[]): Promise<{ text: string; eta?: string }> {
+export async function serverRules(env: Env, bot: Bot, channels: string[]): Promise<{ text: string; eta?: string; games: string[] }> {
   let data: SiteData | null = await siteData(env);
   if (!data) {
     // A Durable Object may not have the site's assets bound; the published file is the same.
@@ -102,7 +102,10 @@ export async function serverRules(env: Env, bot: Bot, channels: string[]): Promi
     }
   }
   const eta = data?.answers?.find((a) => a.topic === "eta")?.text;
-  return { text: texts.filter(Boolean).join("\n"), ...(eta ? { eta: links(env, eta) } : {}) };
+  // The compatibility list's store games, so automod knows one's name when someone asks where to download it. Free
+  // homebrew and apps (VLC, SuperTuxKart) are fine to ask about.
+  const games = data?.games.filter((g) => g.kind === "retail").map((g) => g.name) ?? [];
+  return { text: texts.filter(Boolean).join("\n"), ...(eta ? { eta: links(env, eta) } : {}), games };
 }
 
 /** Has the gateway read the settings again now, rather than within the minute. */
@@ -416,9 +419,9 @@ export async function settingsSubmit(env: Env, i: Interaction): Promise<Response
 /** /automod test: what automod would make of a message, and why, without anyone being caught. */
 async function tryMessage(env: Env, guild: string, config: Automod, message: string): Promise<string> {
   const bot = new Bot(env);
-  const { text: rules } = await serverRules(env, bot, config.rulesChannel ? [config.rulesChannel] : []);
+  const { text: rules, games } = await serverRules(env, bot, config.rulesChannel ? [config.rulesChannel] : []);
   const read = (enabled: Partial<Record<Filter, { limit?: number }>>) =>
-    scan({ content: message, mentions: 0, everyone: /@(?:everyone|here)\b/.test(message), newcomer: false }, { enabled, words: config.words, allowedLinks: config.allowedLinks, rules: indexRules(rules) });
+    scan({ content: message, mentions: 0, everyone: /@(?:everyone|here)\b/.test(message), newcomer: false }, { enabled, words: config.words, allowedLinks: config.allowedLinks, rules: indexRules(rules, games) });
   const on = Object.fromEntries(Object.entries(config.filters).map(([k, v]) => [k, { limit: v.limit }]));
   const verdict = read(on);
   if (verdict) {

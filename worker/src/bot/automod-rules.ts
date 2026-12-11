@@ -138,12 +138,18 @@ const PIRACY: Term[] = [
     "send keys", "send me a dump", "send me a game", "send me the game", "send me the libs", "send me your dump", "send pkg", "send prx",
     "send sflash", "sflash dump", "share firmware", "share game files", "share keys", "share pkg", "share prx", "share the game", "share your dump",
     "system libs download", "where can i get games", "where do i get games", "where to get games", "games for free", "repack", "repacks",
-    "fpkg", "*fpkg*", "fpkgs", "*filecr*", "*linkvertise*", "*lootlabs*",
+    "fpkg", "*fpkg*", "fpkgs", "*filecr*", "*linkvertise*", "*lootlabs*", "*cyberleek*", "*hyperleek*",
+    "rom link", "roms link", "link to roms", "link to the rom", "send rom", "send me rom", "send me a rom", "send me the rom", "send me the pkg", "send dump",
+    // The same in Russian: "where to download a rom / the game", "give me a link to the rom", "send the pkg / dump / rom".
+    "где скачать rom", "где скачать ром", "где скачать игру", "где скачать игры", "дай ссылку на rom", "дай ссылку на ром", "ссылка на дамп",
+    "скинь pkg", "скиньте pkg", "скинь дамп", "скиньте дамп", "скинь rom", "скиньте rom", "скинь ром", "скиньте ром",
   ]),
   ...terms(1, [
     "download games", "download pkg", "firmware download", "free games", "game download", "game pkg", "game pkgs", "games download", "pkg files",
     "prx files", "torrent", "*torrent*", "decryption keys", "*softonic*", "*softpedia*", "*softsonic*", "*uptodown*", "*filehippo*", "*filehorse*",
     "*majorgeeks*", "*malavida*",
+    // Weak alone: dumping your own games is how AnyPS5 is used.
+    "leek", "download dump", "скачать дамп",
   ]),
 ];
 
@@ -234,13 +240,28 @@ const AFTERWARDS = new Set(["scam", "scams", "scammer", "scammers", "fake", "phi
 /** Every run of five words in the rules, in each form. */
 export interface RulesIndex {
   grams: Set<string>[];
+  /** The games on the compatibility list, as gameWords spells them, so asking where to download one is caught. */
+  games: Set<string>;
+  /** The most words in any of their names. */
+  gameWords: number;
 }
 
 /** A quote is at least this many words of the rules in a row, so a short request that happens to match isn't one. */
 const GRAM = 5;
 const tokens = (s: string) => [...s.matchAll(/[\p{L}\p{N}]+/gu)].map((m) => ({ word: m[0], start: m.index!, end: m.index! + m[0].length }));
 
-export function indexRules(text: string): RulesIndex {
+/** A name as words: "Marvel's Spider-Man 2" is "marvels spider man 2". */
+const gameWords = (s: string) => tokens(plain(s).replace(/['’]/gu, "").replace(/\s*&\s*/gu, " and ")).map((t) => t.word);
+
+export function indexRules(text: string, gameNames: string[] = []): RulesIndex {
+  const games = new Set<string>();
+  for (const name of gameNames) {
+    games.add(gameWords(name).join(" "));
+    // The name without its subtitle, as people shorten it: "Ratchet & Clank" for "Ratchet & Clank: Rift Apart".
+    const short = gameWords(name.split(/\s*[:–—]\s*|\s+-\s+/u)[0]!);
+    if (short.length >= 2) games.add(short.join(" "));
+  }
+  games.delete("");
   return {
     grams: FORMS.map((form) => {
       const words = tokens(form(text)).map((t) => t.word);
@@ -248,10 +269,40 @@ export function indexRules(text: string): RulesIndex {
       for (let i = 0; i + GRAM <= words.length; i++) grams.add(words.slice(i, i + GRAM).join(" "));
       return grams;
     }),
+    games,
+    gameWords: Math.max(0, ...[...games].map((g) => g.split(" ").length)),
   };
 }
 
-export const NO_RULES: RulesIndex = { grams: FORMS.map(() => new Set()) };
+/** "where can I download", "how to get": a question about getting something, up to what it names. */
+const ASK_FOR = /\b(?:where|how)\s+(?:(?:can|do|could|should|would|to|will|does)\s+)?(?:(?:i|we|you|u|one|someone)\s+)?(get|find|download|dl|grab|obtain)\s+(?:(?:a|an|the|some|any|free)\s+)?/gu;
+/** What may follow a game's name in such a question: nothing, or how they want it ("for free", "pkg", "on pc"). */
+const AFTER_GAME = new Set(["pkg", "pkgs", "fpkg", "file", "files", "iso", "isos", "free", "for", "on", "link", "links", "download", "dl", "copy", "game", "ps5", "ps4", "pc", "torrent"]);
+
+/**
+ * A question about where to get a game on the compatibility list: "where to download astro bot?". The name must end
+ * the question, or come before how they want it, so "how do I get astro bot running" isn't one; and a one-word name
+ * ("Control") counts only after "download", so "how do I get inside?" isn't either.
+ */
+function askedForGame(text: string, rules: RulesIndex): { name: string; start: number; end: number } | undefined {
+  if (!rules.games.size) return undefined;
+  for (const m of text.matchAll(ASK_FOR)) {
+    const rest = text.slice(m.index + m[0].length).replace(/['’]/gu, "").replace(/\s*&\s*/gu, " and ");
+    const parts = [...rest.matchAll(/[\p{L}\p{N}]+|[?.!,;:\n]/gu)].map((p) => p[0]);
+    for (let n = Math.min(rules.gameWords, parts.length); n >= 1; n--) {
+      const words = parts.slice(0, n);
+      if (words.some((w) => !/^[\p{L}\p{N}]+$/u.test(w))) continue;
+      const name = words.join(" ");
+      if (!rules.games.has(name)) continue;
+      if (n === 1 && !["download", "dl"].includes(m[1]!)) continue;
+      const next = parts[n];
+      if (next === undefined || !/^[\p{L}\p{N}]+$/u.test(next) || AFTER_GAME.has(next)) return { name, start: m.index, end: m.index + m[0].length + rest.length };
+    }
+  }
+  return undefined;
+}
+
+export const NO_RULES: RulesIndex = { grams: FORMS.map(() => new Set()), games: new Set(), gameWords: 0 };
 
 /** A message in one form, with which of its words are part of a quote of the rules. */
 class Reading {
@@ -442,6 +493,14 @@ export function scan(facts: MessageFacts, options: AutomodOptions): Verdict | un
     if (host && s.total > 0) {
       s.total += 1;
       s.evidence.push(host);
+    }
+    if (s.total < 2) {
+      const game = askedForGame(readings[0]!.text, options.rules);
+      const weight = game ? readings[0]!.weigh(game.start, game.end, 2) : 0;
+      if (weight) {
+        s.total += weight;
+        s.evidence.push(`asking where to get ${game!.name}`);
+      }
     }
     if (s.total >= 2) return { filter: "piracy", why: "asking for or sharing games, keys or firmware isn't allowed (rule 1)", severe: false, evidence: s.evidence };
   }

@@ -130,8 +130,8 @@ export class Gateway extends DurableObject<Env> implements World {
     }
     for (const g of this.guilds.values()) if (g.rulesChannel) channels.add(g.rulesChannel);
     try {
-      const { text, eta } = await serverRules(this.env, new Bot(this.env), [...channels]);
-      this.rulesIndex = indexRules(text);
+      const { text, eta, games } = await serverRules(this.env, new Bot(this.env), [...channels]);
+      this.rulesIndex = indexRules(text, games);
       this.eta = eta;
     } catch (err) {
       log("gateway_rules_failed", { error: String(err) });

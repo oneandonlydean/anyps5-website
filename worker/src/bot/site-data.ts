@@ -12,6 +12,8 @@ import { baseUrl, type Env } from "./env";
 export interface SiteGame {
   slug: string;
   name: string;
+  /** A game sold on the PlayStation Store, or free homebrew or an app; missing from data built before it was added. */
+  kind?: "retail" | "homebrew" | "app";
   ids: string[];
   stage: StageOrNone | null;
   cover: string | null;
