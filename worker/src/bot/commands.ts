@@ -63,10 +63,15 @@ const BUILD_KIND: Record<string, string> = { prs: "with open pull requests", pat
 const SYSTEMS_SHOWN = 6;
 const names = (list: { names: string[]; more: number }) => `${list.names.map((n) => `\`${n}\``).join(", ")}${list.more ? ` and ${list.more} more` : ""}`;
 const cut = (text: string, limit: number) => (text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text);
+/**
+ * Text from a report or an upload, shown as written: Discord formatting, masked links like [text](address) and
+ * clickable addresses are turned off, so a made-up report can't dress up a link in the bot's own message.
+ */
+export const literal = (text: string) => text.replace(/[\\*_~`|[\]()<>#]/g, "\\$&").replace(/:\/\//g, ":\u200b//");
 
 /** The newest run, as lines: who ran it where, how far it got, how it ended and how fast it ran. */
 function latestRun(env: Env, run: LatestRun): string {
-  const system = [osName(run.os), run.gpu].filter(Boolean).join(" · ");
+  const system = [osName(run.os), run.gpu && literal(run.gpu)].filter(Boolean).join(" · ");
   const build = [run.build && `Build: ${run.build}`, run.buildKind && BUILD_KIND[run.buildKind], run.version && `game version ${run.version}`].filter(Boolean).join(" · ");
   const lines = [
     `${when(run.date, "R")}${run.by ? ` by **${run.by}**` : ""}${system ? ` · ${system}` : ""}`,
@@ -77,7 +82,7 @@ function latestRun(env: Env, run: LatestRun): string {
   ];
   if (run.stop) {
     const ended = `${STOP[run.stop.kind] ?? "Stopped"}; ${REASON[run.stop.reason] ?? "it ended"}${run.recovered ? " (found at the next start)" : ""}`;
-    lines.push(run.stop.kind === "none" || !run.stop.message ? ended : `${ended}: ${cut(run.stop.message, 160)}`);
+    lines.push(run.stop.kind === "none" || !run.stop.message ? ended : `${ended}: ${literal(cut(run.stop.message, 160))}`);
   }
   if (run.missing?.names.length) lines.push(`Missing: ${names(run.missing)}`);
   if (run.unsupported?.names.length) lines.push(`Unsupported: ${names(run.unsupported)}`);
@@ -85,7 +90,7 @@ function latestRun(env: Env, run: LatestRun): string {
     const p = run.perf;
     lines.push(`${p.fps} fps average · ${p.low1} fps 1% low${p.resolution ? ` · ${p.resolution}` : ""}${p.cap ? ` · capped at ${p.cap}` : ""} · ${Math.round(p.seconds)} s measured`);
   }
-  if (run.shown) lines.push(`> ${cut(run.shown.replace(/\s+/g, " "), 300)}`);
+  if (run.shown) lines.push(`> ${literal(cut(run.shown.replace(/\s+/g, " "), 300))}`);
   lines.push(run.source === "upload" ? `[Open this run](${link(env, run.url)})` : `[Read the report](${run.url})`);
   return cut(lines.filter(Boolean).join("\n"), 1024);
 }

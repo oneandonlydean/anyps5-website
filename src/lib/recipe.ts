@@ -97,6 +97,15 @@ export function checkRecipe(report: RunReport, recipe: RunRecipe): string[] {
   return errors;
 }
 
+/**
+ * The recipe as shell lines someone can copy to repeat the run: its variables, then the command. The program is always
+ * shown as `anyps5`, never the recipe's first argument: that is the program's own path (normally [redacted]), and an
+ * uploaded file could put any program there, such as `bash -c '…'`, for someone else to run.
+ */
+export function runLines(recipe: Pick<RunRecipe, "argv" | "environment">): string[] {
+  return [...environmentLines(recipe.environment), commandLine(["anyps5", ...recipe.argv.slice(1)])];
+}
+
 /** The arguments as one shell line, quoting any that need it. */
 export function commandLine(argv: string[]): string {
   return argv.map((a) => (a !== "" && /^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`)).join(" ");

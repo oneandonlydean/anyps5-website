@@ -86,7 +86,7 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
 
 <script>
   import { benchRequired, benchStats, checkBench, MAX_BENCH_BYTES, readBench } from "../lib/bench";
-  import { checkRecipe, commandLine, environmentLines, MAX_RECIPE_BYTES, validateRecipe } from "../lib/recipe";
+  import { checkRecipe, MAX_RECIPE_BYTES, runLines, validateRecipe } from "../lib/recipe";
 
   const root = document.querySelector<HTMLElement>("[data-upload]")!;
   const account = root.querySelector<HTMLElement>("[data-account]")!;
@@ -267,7 +267,7 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
       errors = [];
     }
     if (errors.length) return bad("This recipe isn't from this run.", errors);
-    const lines = [...environmentLines(read.recipe.environment), commandLine(read.recipe.argv)].filter(Boolean);
+    const lines = runLines(read.recipe);
     recipePreview.replaceChildren(
       el("b", "Shown with your report:"),
       el("pre", lines.join(" \\\n") || "(nothing: the recipe is empty)"),

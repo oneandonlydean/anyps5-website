@@ -500,3 +500,9 @@ it("/profile shows contributions and testing, by linked member or GitHub login",
   expect(board).toContain("**3** merged · 3 this month · 3 this week · 50 commits");
   expect((await run("profile", {}, "d2")).data).toMatchObject({ flags: 64, content: expect.stringContaining("You haven't linked a GitHub account") });
 });
+
+it("shows text from reports literally: no masked links, formatting or clickable addresses", async () => {
+  const { literal } = await import("../src/bot/commands");
+  expect(literal("[Claim your prize](https://evil.example) **now**")).toBe("\\[Claim your prize\\]\\(https:​//evil.example\\) \\*\\*now\\*\\*");
+  expect(literal("AMD Radeon RX 7900 XTX")).toBe("AMD Radeon RX 7900 XTX");
+});
