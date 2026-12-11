@@ -25,7 +25,8 @@ import { schema } from "./site/schema";
 const UPSTREAM = "https://boykopovar.github.io/AnyPS5";
 const LIBRARIES = "/convert/app/libraries/";
 
-const BOT_ROUTES: Record<string, (req: Request, env: Env) => Promise<Response>> = {
+type Wait = (promise: Promise<unknown>) => void;
+const BOT_ROUTES: Record<string, (req: Request, env: Env, wait: Wait) => Promise<Response>> = {
   "GET /linked-role": linkedRole,
   "GET /discord/callback": discordCallback,
   "GET /github/callback": githubCallback,
@@ -33,7 +34,6 @@ const BOT_ROUTES: Record<string, (req: Request, env: Env) => Promise<Response>> 
   "GET /api/merges": mergeBoards,
 };
 
-type Wait = (promise: Promise<unknown>) => void;
 const SITE_ROUTES: Record<string, (req: Request, env: Env, wait: Wait) => Promise<Response>> = {
   "GET /auth/github": startSignIn,
   "GET /auth/github/callback": finishSignIn,
@@ -89,7 +89,7 @@ export default {
     const route = BOT_ROUTES[`${request.method} ${url.pathname}`];
     if (route && botEnabled(env)) {
       try {
-        return await route(request, env);
+        return await route(request, env, (p) => ctx.waitUntil(p));
       } catch (err) {
         log("route_failed", { path: url.pathname, error: err instanceof HttpError ? err.message : String(err) });
         return page(502, "Something went wrong", "Linking did not complete. Go back to Discord and press Connect again.");

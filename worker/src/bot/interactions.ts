@@ -1,3 +1,4 @@
+import { uploadCommand } from "./upload";
 import { leaderboard, stats } from "./boards";
 import { isSiteCommand, reply, runSiteCommand, suggest, type Option } from "./commands";
 import { error, games, profile, recent, screenshot, setup } from "./community";
@@ -150,7 +151,7 @@ function serverTools(env: Env, i: Interaction): Promise<Response> | undefined {
   return undefined;
 }
 
-export async function interactions(req: Request, env: Env): Promise<Response> {
+export async function interactions(req: Request, env: Env, wait: (p: Promise<unknown>) => void = () => {}): Promise<Response> {
   const body = await req.text();
   if (!(await verified(req, env, body))) return new Response("invalid request signature", { status: 401 });
 
@@ -164,6 +165,7 @@ export async function interactions(req: Request, env: Env): Promise<Response> {
   if (interaction.type === APPLICATION_COMMAND && caller && interaction.data) {
     const { name, options } = interaction.data;
     if (name === "help") return help(interaction.member?.permissions);
+    if (name === "upload") return uploadCommand(env, interaction, wait);
     const response = await command(env, name, options, caller);
     return PUBLIC.has(name) ? response : onlyToCaller(response);
   }

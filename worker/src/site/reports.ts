@@ -2,7 +2,7 @@ import { benchRequired, benchStats, checkBench, MAX_BENCH_BYTES, readBench, type
 import { checkRecipe, MAX_RECIPE_BYTES, validateRecipe, type RunRecipe } from "../../../src/lib/recipe";
 import { checkReport, MAX_REPORT_BYTES, SITE_STAGE, validateRunReport, type RunReport, type UpstreamFacts } from "../../../src/lib/run-report";
 import type { Env } from "../bot/env";
-import { currentAccount, isMaintainer } from "./auth";
+import { currentAccount, isMaintainer, type Account } from "./auth";
 import { json, nowSeconds, problem, sameOrigin, sha256 } from "./http";
 import { requestRebuild } from "./rebuild";
 
@@ -89,7 +89,45 @@ export async function upload(req: Request, env: Env, wait: (p: Promise<unknown>)
     recipeBytes = await part("recipe");
     if (recipeBytes && recipeBytes.length > MAX_RECIPE_BYTES) return problem(413, "A run recipe is at most 32 KB.");
   }
+  const params = new URL(req.url).searchParams;
+  return acceptUpload(
+    env,
+    account,
+    { report: bytes, bench: benchBytes, recipe: recipeBytes },
+    { titleId: params.get("titleId"), name: params.get("name"), reached: params.get("reached") },
+    new URL(req.url).origin,
+    wait,
+  );
+}
 
+/** The files of one upload: the run report, and optionally its frame-time file and run recipe. */
+export interface UploadFiles {
+  report: Uint8Array;
+  bench: Uint8Array | null;
+  recipe: Uint8Array | null;
+}
+
+/** What the uploader says: the game, for a report without a title ID (and its name if it isn't listed), and how far it got. */
+export interface UploadChoices {
+  titleId?: string | null;
+  name?: string | null;
+  reached?: string | null;
+}
+
+/**
+ * Checks and stores one upload for an account, whether it came from the site or from the Discord bot's /upload, so
+ * both follow the same rules: valid and consistent files, a game, a daily limit, no run twice, and review when
+ * anything looks off. The answer is the site's JSON response.
+ */
+export async function acceptUpload(
+  env: Env,
+  account: Account,
+  { report: bytes, bench: benchBytes, recipe: recipeBytes }: UploadFiles,
+  choices: UploadChoices,
+  origin: string,
+  wait: (p: Promise<unknown>) => void,
+): Promise<Response> {
+  if (account.blocked) return problem(403, "This account can't upload reports.");
   let data: unknown;
   try {
     data = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes));
@@ -98,7 +136,7 @@ export async function upload(req: Request, env: Env, wait: (p: Promise<unknown>)
   }
   const { report, issues } = validateRunReport(data);
   if (!report) return json({ error: "This isn't a valid AnyPS5 run report.", issues }, 400);
-  const known = await upstreamFacts(env, new URL(req.url).origin);
+  const known = await upstreamFacts(env, origin);
   const { errors, flags } = checkReport(report, known);
   if (errors.length) return json({ error: "This report contradicts itself.", issues: errors }, 400);
 
@@ -138,15 +176,14 @@ export async function upload(req: Request, env: Env, wait: (p: Promise<unknown>)
   }
 
   // A converted game without its metadata has no title ID; the uploader says which game it was.
-  const params = new URL(req.url).searchParams;
-  const chosen = params.get("titleId")?.toUpperCase() ?? null;
+  const chosen = choices.titleId?.trim().toUpperCase() || null;
   const titleId = report.game.titleId ?? chosen;
   if (!titleId) return json({ error: "This report doesn't say which game it was. Choose the game, then upload again.", needsGame: true }, 400);
   // A chosen game that isn't on the list yet needs its name, and a maintainer checks the two match before it shows.
   let titleName: string | null = null;
   if (!report.game.titleId) {
     if (!TITLE_ID.test(titleId)) return problem(400, "That isn't a PS5 or PS4 title ID. It's PPSA or CUSA and five digits, like PPSA12345.");
-    const given = params.get("name")?.trim().slice(0, 120) || null;
+    const given = choices.name?.trim().slice(0, 120) || null;
     if (known.titleIds.size === 0) {
       // The list couldn't be read, so whether the game is on it is unknown: keep any name given and let a maintainer check.
       titleName = given;
@@ -158,7 +195,7 @@ export async function upload(req: Request, env: Env, wait: (p: Promise<unknown>)
     }
   }
 
-  const reached = params.get("reached");
+  const reached = choices.reached || null;
   const stated = reached ? (STATED[reached] ?? null) : null;
   if (reached && !stated) return problem(400, "How far it got is one of menus, ingame or playable.");
   if (stated && report.run.stage !== "presents") return problem(400, "This run didn't present any frames, so it can't have reached a menu or gameplay.");

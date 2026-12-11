@@ -429,9 +429,9 @@ function report(env: Env, data: SiteData, query: string): Response {
     ? [
         `**${g.name}**`,
         `- Post how far it got in [its bring-up thread](${g.thread}).`,
-        `- Or upload the \`anyps5-report.json\` AnyPS5 wrote when it stopped: [report page](${link(env, `/report?game=${g.slug}`)}).`,
+        `- Or upload the \`anyps5-report.json\` AnyPS5 wrote when it stopped: \`/upload\` here, or the [report page](${link(env, `/report?game=${g.slug}`)}).`,
       ]
-    : [`- Post in [Game bring-up](https://github.com/${env.GITHUB_REPO}/discussions/categories/game-bring-up), one thread per game.`, `- Or upload the \`anyps5-report.json\` AnyPS5 wrote when it stopped: [report page](${link(env, "/report")}).`];
+    : [`- Post in [Game bring-up](https://github.com/${env.GITHUB_REPO}/discussions/categories/game-bring-up), one thread per game.`, `- Or upload the \`anyps5-report.json\` AnyPS5 wrote when it stopped: \`/upload\` here, or the [report page](${link(env, "/report")}).`];
   return privateLinks(lines.join("\n"));
 }
 

@@ -28,7 +28,7 @@ const reason = opt(T.string, "reason", "Why; they're told, and it goes in the ca
  * is in exactly one (test/help.test.ts checks).
  */
 export const HELP_SECTIONS = [
-  ["Games", ["game", "games", "screenshot", "report", "follow", "unfollow", "following"]],
+  ["Games", ["game", "games", "screenshot", "report", "upload", "follow", "unfollow", "following"]],
   ["Progress and news", ["progress", "progressmap", "library", "wanted", "release", "tracked", "recent", "stats"]],
   ["People", ["leaderboard", "profile", "prs"]],
   ["Help and the server", ["help", "setup", "error", "faq", "rules", "rule", "tag", "votekick"]],
@@ -87,6 +87,23 @@ export const COMMANDS = [
   { name: "release", description: "The latest AnyPS5 release and its downloads", ...guildOnly },
   { name: "tracked", description: "How the tracked games do on the latest release", ...guildOnly },
   { name: "report", description: "How to report how far a game gets", options: [text("game", "The game you ran", false)], ...guildOnly },
+  {
+    name: "upload",
+    description: "Upload a run report (anyps5-report.json), as on the site's report page",
+    options: [
+      { type: 11, name: "report", description: "The anyps5-report.json AnyPS5 wrote", required: true },
+      { type: 11, name: "bench", description: "Its frame-time file (aps5-bench-….json.gz), needed when the run showed frames", required: false },
+      { type: 11, name: "recipe", description: "Its run recipe (anyps5-recipe.json), optional", required: false },
+      { type: 3, name: "game", description: "The title ID, like PPSA12345, if the report doesn't say", required: false, max_length: 9 },
+      { type: 3, name: "name", description: "The game's name, if it isn't on the compatibility list yet", required: false, max_length: 120 },
+      choice("reached", "How far it got, if it showed frames", [
+        ["Menus: a menu or title screen responds to input", "menus"],
+        ["Ingame: gameplay is reached", "ingame"],
+        ["Playable: start to finish with minor issues", "playable"],
+      ]),
+    ],
+    ...guildOnly,
+  },
   { name: "faq", description: "Answers to common questions", options: [text("topic", "What it's about", true)], ...guildOnly },
   { name: "rules", description: "The server rules", ...guildOnly },
   {

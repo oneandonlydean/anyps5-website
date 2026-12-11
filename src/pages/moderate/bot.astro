@@ -57,7 +57,13 @@ const NOTES: Record<string, Note> = {
     text: "Games at a stage or further. With a GPU or OS it uses only reports on that system, so a game can show a different stage there than on the list.",
   },
   screenshot: { group: "games", reply: "picture", text: "A random community screenshot, crediting who took it. Only games with screenshots are suggested. Hide a bad one from Moderation." },
-  report: { group: "games", reply: "text", text: "Points to the game's bring-up thread and the run report upload page." },
+  report: { group: "games", reply: "text", text: "Points to the game's bring-up thread, /upload and the run report upload page." },
+  upload: {
+    group: "games",
+    reply: "text",
+    live: true,
+    text: "Uploads a run report from Discord, with its frame-time file and recipe when it has them: the same checks, daily limit, review queue and confirmation rule as the report page. It's made under the member's GitHub account, linked through Linked Roles (no merges needed), so a blocked account can't upload here either.",
+  },
   follow: {
     group: "games",
     reply: "text",
