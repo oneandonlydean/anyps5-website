@@ -242,6 +242,17 @@ it("tags: saved from a form, posted for everyone, suggested as you type", async 
 
 // Settings.
 
+it("/announce picks the channel for each kind of announcement", async () => {
+  expect((await interact(sub("announce", "set", [o("type", "releases"), o("channel", "news", 7)]))).data.content).toContain("**New releases** now go to <#news>");
+  await interact(sub("announce", "set", [o("type", "digest"), o("channel", "daily", 7)]));
+  const shown = (await interact(sub("announce", "show"))).data.content;
+  expect(shown).toContain("**New releases:** <#news>");
+  expect(shown).toContain("**Weekly summary:** with the daily summary in <#daily>");
+  expect(shown).toContain("**Library milestones:** in the daily summary");
+  await interact(sub("announce", "off", [o("type", "releases")]));
+  expect(await getSetting(env, "g1", "announce")).toEqual({ digest: "daily" });
+});
+
 it("/logs, /autorole, /automod and /welcome save the server's settings", async () => {
   await interact(sub("logs", "set", [o("type", "messages"), o("channel", "logchan", 7)]));
   expect((await interact(sub("logs", "show"))).data.content).toContain("**Edited and deleted messages:** <#logchan>");

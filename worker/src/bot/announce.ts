@@ -2,14 +2,84 @@ import { AREA_LABEL, classify, typeLabel, type ClassifiedMerge, type MergeArea }
 import * as discord from "./discord";
 import { baseUrl, log, type Ctx, type Env } from "./env";
 import * as github from "./github";
+import type { AnnounceChannels, AnnounceKind } from "./guild";
 import { siteData } from "./site-data";
 import { releaseMessage, weekFigures, weekMessage, weekOf, type WeekFigures } from "./summaries";
 
 /**
  * What the bot posts, and where. Merges are sorted with the site's own classifier, so Discord and /updates agree on
- * what counts as progress: features, fixes and speed-ups go to the progress channel, everything else to the dev
- * channel if one is set. Releases and game stage rises have channels of their own.
+ * what counts as progress: features, fixes and speed-ups go to the merges channel, everything else to the dev
+ * channel if one is set. Releases, game stage rises and the summaries have channels of their own.
+ *
+ * An admin picks each channel with /announce, and the bot posts there itself. The webhook secrets the bot used before
+ * (DISCORD_WEBHOOK_*) still work for a kind until a server picks a channel for it.
  */
+
+/** Each kind of announcement, as /announce names it. */
+export const ANNOUNCE_KINDS: Record<AnnounceKind, string> = {
+  merges: "Merges: features, fixes and speed-ups",
+  dev: "Other merges: tests, docs and tooling",
+  releases: "New releases",
+  games: "Games reaching a new stage",
+  digest: "Daily summary",
+  libraries: "Library milestones",
+  weekly: "Weekly summary",
+};
+
+/** A kind without a channel of its own goes with this one. */
+export const ANNOUNCE_FALLBACK: Partial<Record<AnnounceKind, AnnounceKind>> = { weekly: "digest" };
+
+/** The webhook a kind used before /announce. */
+export function legacyWebhook(env: Env, kind: AnnounceKind): string | undefined {
+  const hooks: Record<AnnounceKind, (string | undefined)[]> = {
+    merges: [env.DISCORD_WEBHOOK_PROGRESS, env.DISCORD_WEBHOOK_URL],
+    dev: [env.DISCORD_WEBHOOK_DEV],
+    releases: [env.DISCORD_WEBHOOK_RELEASES],
+    games: [env.DISCORD_WEBHOOK_GAMES],
+    digest: [env.DISCORD_WEBHOOK_DIGEST, env.DISCORD_WEBHOOK_PROGRESS],
+    libraries: [env.DISCORD_WEBHOOK_LIBRARIES],
+    weekly: [env.DISCORD_WEBHOOK_WEEKLY, env.DISCORD_WEBHOOK_DIGEST, env.DISCORD_WEBHOOK_PROGRESS],
+  };
+  return hooks[kind].find(Boolean);
+}
+
+export type Target = { channel: string } | { webhook: string };
+
+/** Where a kind is posted: every server's channel for it, or else its old webhook. Empty means it isn't announced. */
+export async function targets(ctx: Ctx, kind: AnnounceKind): Promise<Target[]> {
+  const { results } = await ctx.env.DB.prepare("SELECT value FROM guild_settings WHERE key = 'announce'").all<{ value: string }>();
+  const fallback = ANNOUNCE_FALLBACK[kind];
+  const channels = results
+    .map((r) => JSON.parse(r.value) as AnnounceChannels)
+    .map((a) => a[kind] ?? (fallback ? a[fallback] : undefined))
+    .filter((c): c is string => Boolean(c));
+  if (channels.length) return [...new Set(channels)].map((channel) => ({ channel }));
+  const webhook = legacyWebhook(ctx.env, kind);
+  return webhook ? [{ webhook }] : [];
+}
+
+/**
+ * Posts one announcement everywhere it goes. A channel the bot can't post in is logged and skipped; any other failure
+ * throws, and the caller retries on the next run.
+ */
+async function post(ctx: Ctx, kind: AnnounceKind, to: Target[], message: Record<string, unknown>): Promise<void> {
+  for (const target of to) {
+    if ("webhook" in target) {
+      await discord.postWebhook(ctx, `discord ${kind} webhook`, target.webhook, message);
+      continue;
+    }
+    const status = await discord.postChannel(ctx, `discord ${kind} post`, target.channel, message);
+    if (status === 403 || status === 404) log("announce_channel_unusable", { kind, channel: target.channel, status });
+  }
+}
+
+/** Posts an announcement of one kind, if it has anywhere to go. */
+export async function announce(ctx: Ctx, kind: AnnounceKind, message: Record<string, unknown>): Promise<boolean> {
+  const to = await targets(ctx, kind);
+  if (!to.length) return false;
+  await post(ctx, kind, to, message);
+  return true;
+}
 
 const AREA_COLOR: Record<MergeArea, number> = {
   libraries: 0x5b9bff,
@@ -23,10 +93,8 @@ const AREA_COLOR: Record<MergeArea, number> = {
 export const classifyPull = (pr: github.Pull, env: Env): ClassifiedMerge =>
   classify({ number: pr.number, title: pr.title, mergedAt: pr.merged_at, author: pr.user?.login ?? null, labels: pr.labels }, env.GITHUB_REPO);
 
-/** The webhook a merge goes to, or undefined when it is not announced. */
-export function mergeWebhook(env: Env, merge: ClassifiedMerge): string | undefined {
-  return merge.notable ? env.DISCORD_WEBHOOK_PROGRESS || env.DISCORD_WEBHOOK_URL : env.DISCORD_WEBHOOK_DEV || undefined;
-}
+/** The kind of announcement a merge is: progress, or the rest (tests, docs, tooling). */
+export const mergeKind = (merge: ClassifiedMerge): AnnounceKind => (merge.notable ? "merges" : "dev");
 
 /** A merge announcement. A linked author is pinged; nobody else can be, whatever the title contains. */
 export function mergeMessage(env: Env, pr: github.Pull, merge: ClassifiedMerge, discordId: string | undefined): Record<string, unknown> {
@@ -63,14 +131,14 @@ const kvSet = (ctx: Ctx, key: string, value: string) =>
 
 /** Posts the newest release once. The first run only records it, so an old release is never announced. */
 export async function announceReleases(ctx: Ctx): Promise<void> {
-  const webhook = ctx.env.DISCORD_WEBHOOK_RELEASES;
-  if (!webhook) return;
+  const to = await targets(ctx, "releases");
+  if (!to.length) return;
   const release = await github.latestRelease(ctx);
   if (!release) return;
   const seen = await kvGet(ctx, "last_release");
   if (seen === release.tag_name) return;
   if (seen !== null) {
-    await discord.postWebhook(ctx, "discord releases webhook", webhook, await releaseMessage(ctx, release));
+    await post(ctx, "releases", to, await releaseMessage(ctx, release));
     log("release_announced", { tag: release.tag_name });
     ctx.changes.add("release");
   }
@@ -104,7 +172,7 @@ const FEED_REMEMBERED = 400;
 interface FeedBridge {
   /** One of the site's feeds. */
   path: string;
-  webhook: string | undefined;
+  kind: AnnounceKind;
   /** Where the ids already posted are remembered. */
   key: string;
   color: number;
@@ -120,7 +188,9 @@ interface FeedBridge {
  * there, so a backlog is never posted.
  */
 async function announceFeed(ctx: Ctx, bridge: FeedBridge): Promise<void> {
-  if (!bridge.webhook || !ctx.env.ASSETS) return;
+  if (!ctx.env.ASSETS) return;
+  const to = await targets(ctx, bridge.kind);
+  if (!to.length) return;
   const res = await ctx.env.ASSETS.fetch(`${baseUrl(ctx.env)}${bridge.path}`);
   if (!res.ok) return;
   const all = parseFeed(await res.text());
@@ -141,7 +211,7 @@ async function announceFeed(ctx: Ctx, bridge: FeedBridge): Promise<void> {
     return;
   }
   for (const entry of fresh) {
-    await discord.postWebhook(ctx, `discord webhook ${bridge.key}`, bridge.webhook, {
+    await post(ctx, bridge.kind, to, {
       embeds: [{ title: entry.title.slice(0, 256), url: entry.url, description: entry.summary.slice(0, 2000) || undefined, color: bridge.color, timestamp: entry.updated || undefined }],
     });
     seen.add(entry.id);
@@ -153,7 +223,7 @@ async function announceFeed(ctx: Ctx, bridge: FeedBridge): Promise<void> {
 
 /** Games that reached a new stage, from the site's games feed; members who follow the game get a direct message. */
 export const announceGames = (ctx: Ctx) =>
-  announceFeed(ctx, { path: "/feeds/games.xml", webhook: ctx.env.DISCORD_WEBHOOK_GAMES, key: "games_seen", color: 0x3ddc84, after: tellFollowers });
+  announceFeed(ctx, { path: "/feeds/games.xml", kind: "games", key: "games_seen", color: 0x3ddc84, after: tellFollowers });
 
 /** Direct messages per stage rise. Each takes two requests from the run's budget of about 44. */
 const FOLLOWERS_PER_RISE = 10;
@@ -182,15 +252,16 @@ You follow this game. \`/unfollow\` it in the server to stop these.`, color: 0x3
  * Yesterday's progress summary and library milestones, from the site's daily feed. A day's summary keeps changing until the day is over and
  * the site has rebuilt, so a day is posted only from 01:00 UTC the next day, and once.
  */
-export function announceDigest(ctx: Ctx, at = new Date()) {
+export async function announceDigest(ctx: Ctx, at = new Date()): Promise<void> {
   const today = at.toISOString().slice(0, 10);
   const yesterday = new Date(at.getTime() - 864e5).toISOString().slice(0, 10);
   const settled = (day: string) => day < yesterday || (day === yesterday && at.getUTCHours() >= 1);
   // With a channel of their own, library milestones are posted there as they happen instead.
-  const ownChannel = (e: FeedEntry) => Boolean(ctx.env.DISCORD_WEBHOOK_LIBRARIES) && e.id.includes("#library:");
+  const librariesApart = (await targets(ctx, "libraries")).length > 0;
+  const ownChannel = (e: FeedEntry) => librariesApart && e.id.includes("#library:");
   return announceFeed(ctx, {
     path: "/feeds/progress-daily.xml",
-    webhook: ctx.env.DISCORD_WEBHOOK_DIGEST || ctx.env.DISCORD_WEBHOOK_PROGRESS,
+    kind: "digest",
     key: "digest_seen",
     color: 0x37e0c8,
     ready: (e) => !ownChannel(e) && settled(e.id.match(/(?:digest|week|library):(\d{4}-\d{2}-\d{2})/)?.[1] ?? today),
@@ -199,15 +270,15 @@ export function announceDigest(ctx: Ctx, at = new Date()) {
 
 /** Library milestones as they happen, when they have a channel of their own (otherwise they come with the daily summary). */
 export const announceLibraries = (ctx: Ctx) =>
-  announceFeed(ctx, { path: "/feeds/libraries.xml", webhook: ctx.env.DISCORD_WEBHOOK_LIBRARIES, key: "libraries_seen", color: 0x5b9bff });
+  announceFeed(ctx, { path: "/feeds/libraries.xml", kind: "libraries", key: "libraries_seen", color: 0x5b9bff });
 
 /**
  * The weekly summary, from Monday 01:00 UTC: libraries, shaders and games against the week before, what moved up and
  * what was merged. The first run only records this week's figures to compare against.
  */
 export async function announceWeek(ctx: Ctx, at = new Date()): Promise<void> {
-  const webhook = ctx.env.DISCORD_WEBHOOK_WEEKLY || ctx.env.DISCORD_WEBHOOK_DIGEST || ctx.env.DISCORD_WEBHOOK_PROGRESS;
-  if (!webhook) return;
+  const to = await targets(ctx, "weekly");
+  if (!to.length) return;
   const week = weekOf(at);
   const stored = await kvGet(ctx, "week_figures");
   const before = stored ? (JSON.parse(stored) as WeekFigures) : null;
@@ -218,7 +289,7 @@ export async function announceWeek(ctx: Ctx, at = new Date()): Promise<void> {
   if (before) {
     const feed = ctx.env.ASSETS ? await ctx.env.ASSETS.fetch(`${baseUrl(ctx.env)}/feeds/games.xml`) : null;
     const risen = feed?.ok ? parseFeed(await feed.text()).filter((e) => e.id.includes("#stage:") && e.updated > before.at).map((e) => `[${e.title}](${e.url})`) : [];
-    await discord.postWebhook(ctx, "discord weekly webhook", webhook, await weekMessage(ctx, data, now, before, risen));
+    await post(ctx, "weekly", to, await weekMessage(ctx, data, now, before, risen));
     log("week_announced", { week });
   }
   await kvSet(ctx, "week_figures", JSON.stringify(now));

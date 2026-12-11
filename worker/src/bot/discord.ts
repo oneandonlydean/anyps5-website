@@ -106,6 +106,22 @@ export async function postWebhook({ http }: Ctx, label: string, url: string, mes
 }
 
 /**
+ * Posts a message in a channel as the bot. Returns the status when the channel can't take it (403: the bot can't see or
+ * post there; 404: the channel is gone), so one bad channel doesn't hold up the rest; throws on anything else, so the
+ * caller retries.
+ */
+export async function postChannel({ env, http }: Ctx, label: string, channel: string, message: Record<string, unknown>): Promise<number> {
+  const res = await http.send(label, `${API}/channels/${channel}/messages`, {
+    method: "POST",
+    headers: { authorization: `Bot ${env.DISCORD_BOT_TOKEN}`, "content-type": "application/json" },
+    body: JSON.stringify({ allowed_mentions: { parse: [] }, ...message }),
+  });
+  await res.body?.cancel();
+  if (res.ok || res.status === 403 || res.status === 404) return res.status;
+  throw new HttpError(label, res.status);
+}
+
+/**
  * Sends a member a direct message from the bot. Returns false when Discord refuses it: the member blocks messages from
  * server members, left every server the bot is in, or the bot isn't in a server with them.
  */

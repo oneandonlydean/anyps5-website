@@ -165,17 +165,19 @@ The Worker also runs the bot that used to be the separate gh-worker. It runs in 
     - ETA questions are deleted and answered from the `eta` answer in `data/bot.yaml`, at most every 3 minutes per channel, with no strike.
     - `/automod test <message>` shows what would happen to a message and why, for tuning. After `/automod setup`, turn off the keyword and regex rules in Server Settings → AutoMod; keep Discord's mention spam and suspected spam rules, which stop messages before anyone sees them.
 - **Answers and rules:** `/faq` answers from the site's FAQ page and from `data/bot.yaml`, where maintainers add short answers and the server rules for `/rules`. Each rule is a paragraph starting with its bold number and title, `**3. Title.** Text`, so `/rule 3` can post it on its own; the tests check the numbering. `npm run validate` checks the file.
-- **Announcements:** every minute it checks for merges, sorted with the same classifier as `/updates` (`src/lib/merges.ts`), and posts each one as it lands. A linked author is pinged. Other mentions in titles and notes never ping.
+- **Announcements:** every minute it checks for merges, sorted with the same classifier as `/updates` (`src/lib/merges.ts`), and posts each one as it lands. A linked author is pinged. Other mentions in titles and notes never ping. An administrator picks where each kind goes with `/announce set <kind> <channel>` (`/announce show` lists them), and the bot posts there itself (`worker/src/bot/announce.ts`):
 
-| Webhook secret | What goes there |
+| Kind | What it posts |
 |---|---|
-| `DISCORD_WEBHOOK_PROGRESS` | Features, fixes and speed-ups, coloured by area, with the area, type, size and any game named (falls back to `DISCORD_WEBHOOK_URL`) |
-| `DISCORD_WEBHOOK_DEV` | Tests, docs and tooling merges (not posted when unset) |
-| `DISCORD_WEBHOOK_RELEASES` | New releases, checked every 5 minutes |
-| `DISCORD_WEBHOOK_GAMES` | Games reaching a new stage, from the site's games feed, every 2 minutes |
-| `DISCORD_WEBHOOK_DIGEST` | Yesterday's progress summary, once a day from 01:00 UTC (falls back to `DISCORD_WEBHOOK_PROGRESS`) |
-| `DISCORD_WEBHOOK_LIBRARIES` | Library milestones (first function, half, complete) as they happen; without it they come with the daily summary |
-| `DISCORD_WEBHOOK_WEEKLY` | A weekly summary from Monday 01:00 UTC: libraries, shaders and games against the week before, what moved up, what was merged (falls back to `DISCORD_WEBHOOK_DIGEST`, then `DISCORD_WEBHOOK_PROGRESS`) |
+| Merges | Features, fixes and speed-ups, coloured by area, with the area, type, size and any game named |
+| Other merges | Tests, docs and tooling (not posted without a channel) |
+| New releases | Checked every 5 minutes |
+| Games reaching a new stage | From the site's games feed, every 2 minutes. Members who `/follow` a game get a direct message with it, so `/follow` needs this channel. |
+| Daily summary | Yesterday's progress, once a day from 01:00 UTC |
+| Library milestones | First function, half, complete, as they happen; without a channel they come with the daily summary |
+| Weekly summary | From Monday 01:00 UTC: libraries, shaders and games against the week before, what moved up, what was merged; without a channel it goes with the daily summary |
+
+Before `/announce`, these went through webhooks (`DISCORD_WEBHOOK_URL`, `_PROGRESS`, `_DEV`, `_RELEASES`, `_GAMES`, `_DIGEST`, `_LIBRARIES`, `_WEEKLY`). A webhook secret still posts its kind until a server picks a channel for it; after that it can be deleted.
 
 Release posts link the downloads and sum up what was merged since the release before, from the merge history. A fresh database has no history until `worker/scripts/backfill-merges.mjs` fills it, so `/leaderboard` and those sums start empty without it.
 
@@ -242,7 +244,6 @@ The site went live first, with the bot off: production has no `TOKEN_KEY`, so it
 3. **Secrets:** run `npx wrangler secret put <NAME> --env production` for each of these. Not `TOKEN_KEY`: that turns the bot on, and the cutover script sets it.
    - sign-in and rebuilds: `SITE_GITHUB_CLIENT_ID`, `SITE_GITHUB_CLIENT_SECRET`, `SITE_DISPATCH_TOKEN`
    - the bot, from the existing Discord app and the bot's GitHub OAuth app: `DISCORD_CLIENT_ID` (the Application ID), `DISCORD_CLIENT_SECRET`, `DISCORD_BOT_TOKEN`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_TOKEN`. Resetting the bot token or a client secret to copy it stops the old bot using it, so do these on cutover day.
-   - the webhooks from the [bot's table](#discord-bot)
 4. **Cutover:** `bash worker/rekey/cutover.sh`. It checks production has the secrets above, then gives the old Worker a new key and a one-time password, replaces the old bot with the one-off Worker (which also removes its cron), adds the bot database's new tables, re-encrypts every member's tokens (a dry run first), and sets the same new key as production's `TOKEN_KEY`. The key and password are never shown; the key is also saved, readable only by you, in `~/.config/anyps5/production.env`. Back that file up. Anyone it couldn't read is listed and links again.
 5. **Discord Developer Portal**, for the existing app:
    - General Information: rename it to AnyPS5 and change its icon if you like (Bot has the bot's own name and avatar). Members keep their linked roles; a new app would make everyone link again.

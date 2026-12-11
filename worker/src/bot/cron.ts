@@ -1,5 +1,5 @@
 import { flushPendingRebuild, requestRebuild } from "../site/rebuild";
-import { announceDigest, announceGames, announceLibraries, announceReleases, announceWeek, classifyPull, mergeMessage, mergeWebhook, watchDiscussions } from "./announce";
+import { announceDigest, announceGames, announceLibraries, announceReleases, announceWeek, classifyPull, announce, mergeKind, mergeMessage, watchDiscussions } from "./announce";
 import * as discord from "./discord";
 import { log, makeCtx, now, type Ctx, type Env, type User } from "./env";
 import * as github from "./github";
@@ -195,10 +195,8 @@ export async function pollMerges(ctx: Ctx): Promise<void> {
       ? await env.DB.prepare("SELECT * FROM users WHERE github_id = ?").bind(pr.user.id).first<User>()
       : null;
     const merge = classifyPull(pr, env);
-    const webhook = mergeWebhook(env, merge);
-    if (webhook) {
-      // If this throws, the cursor stays behind this PR and it is retried next run.
-      await discord.postWebhook(ctx, "discord webhook", webhook, mergeMessage(env, pr, merge, author?.discord_id));
+    // If this throws, the cursor stays behind this PR and it is retried next run.
+    if (await announce(ctx, mergeKind(merge), mergeMessage(env, pr, merge, author?.discord_id))) {
       announced++;
       log("merge_announced", { pr: pr.number, area: merge.area });
     }

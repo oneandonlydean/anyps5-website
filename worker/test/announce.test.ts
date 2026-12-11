@@ -1,10 +1,15 @@
 import { env } from "cloudflare:workers";
 import { expect, it } from "vitest";
-import { parseFeed } from "../src/bot/announce";
+import { parseFeed, targets } from "../src/bot/announce";
 import { forgetSiteData } from "../src/bot/site-data";
 import { runCron } from "../src/bot/cron";
-import type { Env } from "../src/bot/env";
+import { makeCtx, type Env } from "../src/bot/env";
+import { setSetting } from "../src/bot/guild";
 import { PULLS, WEBHOOK, json, mockFetch, pull, pulls, setCursor } from "./helpers";
+
+const CHANNEL_POST = "POST https://discord.com/api/v10/channels/";
+const channelPosts = (calls: { url: string; body: string }[], channel: string) =>
+  calls.filter((c) => c.url === `https://discord.com/api/v10/channels/${channel}/messages`).map((c) => JSON.parse(c.body));
 
 const T0 = "2026-10-01T00:00:00Z";
 const at = (minute: number) => `2026-10-01T00:${String(minute).padStart(2, "0")}:00Z`;
@@ -291,4 +296,32 @@ it("posts a weekly summary against the week before, after first recording where 
   expect(fields[0]).toMatchObject({ name: "System libraries", value: expect.stringContaining("+30 functions") });
   expect(fields[2].value).toBe("1 tested (no change) · 1 show frames (no change) · 1 reach gameplay (no change)");
   expect(fields[3]).toEqual({ name: "Moved up", value: "[Game A reaches Ingame](https://site.test/compatibility/stage:a:Ingame)" });
+});
+
+it("posts in the channel picked with /announce, as the bot, instead of through the webhook", async () => {
+  await setCursor(T0);
+  await setSetting(env, "g1", "announce", { merges: "news" });
+  const calls = mockFetch({ [PULLS]: () => pulls([pull(2, at(2))]), [CHANNEL_POST]: () => json({ id: "m1" }) });
+  await runCron(env, POLL_ONLY);
+  const sent = channelPosts(calls, "news");
+  expect(sent.map((p) => p.embeds[0].title)).toEqual(["#2 libkernel: PR 2"]);
+  expect(calls.find((c) => c.url.includes("/channels/news/"))!.auth).toBe(`Bot ${env.DISCORD_BOT_TOKEN}`);
+  expect(calls.some((c) => c.url.includes("/webhooks/"))).toBe(false);
+});
+
+it("sends a kind without a channel where it falls back to, and otherwise through its old webhook", async () => {
+  await setSetting(env, "g1", "announce", { digest: "daily" });
+  const ctx = await makeCtx(withEnv({ DISCORD_WEBHOOK_RELEASES: hook("releases"), DISCORD_WEBHOOK_GAMES: undefined }));
+  expect(await targets(ctx, "weekly")).toEqual([{ channel: "daily" }]);
+  expect(await targets(ctx, "releases")).toEqual([{ webhook: hook("releases") }]);
+  expect(await targets(ctx, "games")).toEqual([]);
+});
+
+it("skips a channel the bot can't post in, without holding up the merges after it", async () => {
+  await setCursor(T0);
+  await setSetting(env, "g1", "announce", { merges: "locked" });
+  const calls = mockFetch({ [PULLS]: () => pulls([pull(3, at(3)), pull(2, at(2))]), [CHANNEL_POST]: () => json({ message: "Missing Access" }, 403) });
+  await runCron(env, POLL_ONLY);
+  expect(channelPosts(calls, "locked")).toHaveLength(2);
+  expect(await env.DB.prepare("SELECT number FROM merges ORDER BY number").all()).toMatchObject({ results: [{ number: 2 }, { number: 3 }] });
 });

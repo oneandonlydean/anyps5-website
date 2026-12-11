@@ -33,7 +33,7 @@ export const HELP_SECTIONS = [
   ["People", ["leaderboard", "profile", "prs"]],
   ["Help and the server", ["help", "setup", "error", "faq", "rules", "rule", "tag", "votekick"]],
   ["Moderation", ["ban", "unban", "kick", "timeout", "untimeout", "warn", "warnings", "unwarn", "purge", "slowmode", "lock", "unlock"]],
-  ["Server setup", ["roles", "tags", "logs", "welcome", "autorole", "automod", "sticky", "votekicks"]],
+  ["Server setup", ["roles", "tags", "logs", "announce", "welcome", "autorole", "automod", "sticky", "votekicks"]],
 ];
 /**
  * The commands whose answer the whole channel sees: the ones people use to point someone else at the rules or the FAQ.
@@ -388,6 +388,42 @@ export const COMMANDS = [
         }),
       ]),
       sub("show", "Where each log goes"),
+    ],
+    ...adminOnly,
+    ...guildOnly,
+  },
+  {
+    name: "announce",
+    description: "Where the bot posts merges, releases, game news and summaries",
+    options: [
+      subWith("set", "Post one kind of announcement in a channel", [
+        opt(T.string, "type", "What to post", true, {
+          choices: [
+            { name: "Merges: features, fixes and speed-ups", value: "merges" },
+            { name: "Other merges: tests, docs and tooling", value: "dev" },
+            { name: "New releases", value: "releases" },
+            { name: "Games reaching a new stage", value: "games" },
+            { name: "Daily summary", value: "digest" },
+            { name: "Library milestones", value: "libraries" },
+            { name: "Weekly summary", value: "weekly" },
+          ],
+        }),
+        opt(T.channel, "channel", "The channel", true, { channel_types: TEXT_CHANNELS }),
+      ]),
+      subWith("off", "Stop posting one kind of announcement", [
+        opt(T.string, "type", "What to stop posting", true, {
+          choices: [
+            { name: "Merges: features, fixes and speed-ups", value: "merges" },
+            { name: "Other merges: tests, docs and tooling", value: "dev" },
+            { name: "New releases", value: "releases" },
+            { name: "Games reaching a new stage", value: "games" },
+            { name: "Daily summary", value: "digest" },
+            { name: "Library milestones", value: "libraries" },
+            { name: "Weekly summary", value: "weekly" },
+          ],
+        }),
+      ]),
+      sub("show", "Where each kind of announcement goes"),
     ],
     ...adminOnly,
     ...guildOnly,

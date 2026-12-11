@@ -1,3 +1,4 @@
+import { ANNOUNCE_FALLBACK, ANNOUNCE_KINDS, legacyWebhook } from "./announce";
 import { indexRules, scan, type Filter } from "./automod-rules";
 import { baseUrl, log, type Env } from "./env";
 import { links, siteData, type SiteData } from "./site-data";
@@ -14,6 +15,7 @@ import {
   submitted,
   text,
   value,
+  type AnnounceKind,
   type Automod,
   type AutomodAction,
   type Interaction,
@@ -22,10 +24,11 @@ import {
 
 /**
  * The commands that set up what the gateway does (gateway.ts, events.ts): /logs, /welcome, /autorole and /automod.
- * Each saves a per-server setting and tells the gateway to read it again.
+ * Each saves a per-server setting and tells the gateway to read it again. /announce is here too: it picks the channels
+ * the cron posts announcements in (announce.ts).
  */
 
-export const SETTINGS = new Set(["logs", "welcome", "autorole", "automod"]);
+export const SETTINGS = new Set(["logs", "announce", "welcome", "autorole", "automod"]);
 
 const MAX_AUTOROLES = 10;
 const MAX_WORDS = 200;
@@ -142,6 +145,46 @@ export async function settingsCommand(env: Env, i: Interaction): Promise<Respons
     }
     return privately(
       (Object.keys(LOG_NAMES) as (keyof typeof logs)[]).map((k) => `**${LOG_NAMES[k]}:** ${logs[k] ? `<#${logs[k]}>` : "off"}`).join("\n"),
+    );
+  }
+
+  if (command === "announce") {
+    const channels = await getSetting(env, guild, "announce");
+    const kind = text(options, "type") as AnnounceKind;
+    if (name === "set") {
+      const channel = String(value(options, "channel"));
+      const replaced = !channels[kind] && legacyWebhook(env, kind);
+      await setSetting(env, guild, "announce", { ...channels, [kind]: channel });
+      return privately(
+        [
+          `**${ANNOUNCE_KINDS[kind]}** now go to <#${channel}>, posted by the bot. It needs **View Channel**, **Send Messages** and **Embed Links** there.`,
+          replaced ? "They went through a webhook until now; that webhook isn't used for them any more." : "",
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      );
+    }
+    if (name === "off") {
+      delete channels[kind];
+      await setSetting(env, guild, "announce", channels);
+      return privately(`Stopped posting ${ANNOUNCE_KINDS[kind].toLowerCase()} here.${legacyWebhook(env, kind) ? " The webhook set up before /announce still posts them; remove its secret to stop it." : ""}`);
+    }
+    return privately(
+      (Object.keys(ANNOUNCE_KINDS) as AnnounceKind[])
+        .map((k) => {
+          const fallback = ANNOUNCE_FALLBACK[k];
+          const where = channels[k]
+            ? `<#${channels[k]}>`
+            : fallback && channels[fallback]
+              ? `with the ${ANNOUNCE_KINDS[fallback].toLowerCase()} in <#${channels[fallback]}>`
+              : k === "libraries" && channels.digest
+                ? "in the daily summary"
+                : legacyWebhook(env, k)
+                  ? "a webhook (set up before /announce)"
+                  : "off";
+          return `**${ANNOUNCE_KINDS[k]}:** ${where}`;
+        })
+        .join("\n"),
     );
   }
 
