@@ -1,5 +1,5 @@
 import { scan, type Filter, type MessageFacts, type RulesIndex, type Verdict } from "./automod-rules";
-import { actionOf, P, permissionsOf, type Automod, type Member, type Role, type Settings, type User } from "./guild";
+import { actionOf, P, permissionsOf, type Automod, type HoneypotAction, type Member, type Role, type Settings, type User } from "./guild";
 import { renderWelcome } from "./settings";
 
 /**
@@ -29,6 +29,8 @@ export type Job =
       minutes: number;
     }
   | { kind: "ban"; guild: string; user: User; banned: boolean }
+  /** Someone posted in the honeypot channel. */
+  | { kind: "honeypot"; guild: string; server: string; channel: string; user: User; action: HoneypotAction }
   | { kind: "sticky"; channel: string }
   /** Deletes up to 100 messages in one channel, for /purge across the server. */
   | { kind: "purge"; channel: string; messages: string[]; reason: string };
@@ -104,7 +106,7 @@ interface MessageEvent {
   author?: User;
   member?: Member;
   webhook_id?: string;
-  attachments?: { filename: string; url: string }[];
+  attachments?: { filename: string; url: string; size?: number }[];
   mentions?: { id: string }[];
   mention_roles?: string[];
   mention_everyone?: boolean;
@@ -133,10 +135,20 @@ const NEWCOMER_SECONDS = 86400;
 
 type Recent = { at: number; content: string; channel: string; id: string };
 
+/**
+ * What makes two messages the same, for repeats and cross-posts: the text, or for a message that is only images, the
+ * files. Spam from hacked accounts is often one image posted in every channel.
+ */
+function sameness(m: MessageEvent): string {
+  const content = (m.content ?? "").trim().toLowerCase();
+  if (content || !m.attachments?.length) return content;
+  return `files: ${m.attachments.map((a) => `${a.filename} ${a.size ?? ""}`).join(", ")}`;
+}
+
 /** Spam, repeats and the same message in several channels, from the member's recent messages. */
 function fromHistory(config: Automod, m: MessageEvent, recent: Recent[], now: number): Verdict | undefined {
   const f = config.filters;
-  const content = (m.content ?? "").trim().toLowerCase();
+  const content = sameness(m);
   if (f.crosspost && content.length >= 10) {
     const channels = new Set(recent.filter((r) => now - r.at < CROSSPOST_WINDOW && r.content === content).map((r) => r.channel));
     channels.add(m.channel_id);
@@ -206,7 +218,7 @@ function act(world: World, settings: Settings, m: MessageEvent, verdict: Verdict
   world.enqueue({ kind: "delete", channel: m.channel_id, message: m.id, reason });
   // A hacked account's copies in the other channels go too.
   if (verdict.filter === "crosspost") {
-    const content = (m.content ?? "").trim().toLowerCase();
+    const content = sameness(m);
     for (const r of recent) {
       if (r.content !== content || r.id === m.id) continue;
       world.removedByAutomod.set(r.id, verdict.why);
@@ -259,8 +271,24 @@ function onMessage(world: World, m: MessageEvent): void {
 
   const key = `${m.guild_id}:${m.author.id}`;
   const recent = (world.recent.get(key) ?? []).filter((r) => now - r.at < DUPLICATE_WINDOW);
-  world.recent.set(key, [...recent, { at: now, content: (m.content ?? "").trim().toLowerCase(), channel: m.channel_id, id: m.id }].slice(-10));
-  moderate(world, m, recent);
+  world.recent.set(key, [...recent, { at: now, content: sameness(m), channel: m.channel_id, id: m.id }].slice(-10));
+  if (!honeypot(world, m)) moderate(world, m, recent);
+}
+
+/** A post in the honeypot channel: the message goes, and so does whoever posted it, unless they're a moderator. */
+function honeypot(world: World, m: MessageEvent): boolean {
+  const trap = world.settings(m.guild_id!)?.automod.honeypot;
+  if (!trap || m.channel_id !== trap.channel) return false;
+  const guild = world.guild(m.guild_id!);
+  // Until the server's roles are known, moderators can't be told apart, so nobody is caught.
+  if (!guild) return false;
+  const roles = m.member?.roles ?? world.member(m.guild_id!, m.author!.id)?.roles ?? [];
+  if (permissionsOf(guild, m.author!.id, roles) & P.MANAGE_MESSAGES) return false;
+  const why = "posted in the honeypot channel";
+  world.removedByAutomod.set(m.id, why);
+  world.enqueue({ kind: "delete", channel: m.channel_id, message: m.id, reason: `Automod (honeypot): ${why}` });
+  world.enqueue({ kind: "honeypot", guild: m.guild_id!, server: guild.name, channel: m.channel_id, user: m.author!, action: trap.action });
+  return true;
 }
 
 /** Any message but the bot's own, webhooks and other bots included, pushes a sticky up. */

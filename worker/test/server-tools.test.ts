@@ -233,6 +233,17 @@ it("/roles linked posts how to claim a linked role, from a form filled in for yo
   expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM role_panels").first("n")).toBe(0);
 });
 
+it("/automod honeypot posts a warning in the channel, then shows and turns off", async () => {
+  const calls = mockFetch({ [`POST ${API}/channels/trap/messages`]: () => json({ id: "warning" }) });
+  expect((await interact(sub("automod", "honeypot", [o("channel", "trap", 7)]))).data.content).toContain("<#trap> is now a honeypot: whoever posts there is removed from the server");
+  expect(JSON.parse(calls[0]!.body).embeds[0].title).toBe("⚠️ Don't post here");
+  expect(await getSetting(env, "g1", "automod")).toMatchObject({ honeypot: { channel: "trap", action: "softban" } });
+  expect((await interact(sub("automod", "honeypot"))).data.content).toContain("<#trap> is the honeypot: whoever posts there is softbanned");
+  expect((await interact(sub("automod", "show"))).data.content).toContain("Honeypot: <#trap> (softban)");
+  expect((await interact(sub("automod", "honeypot", [o("action", "off")]))).data.content).toContain("no longer a honeypot");
+  expect((await getSetting(env, "g1", "automod")).honeypot).toBeUndefined();
+});
+
 // Tags.
 
 it("tags: saved from a form, posted for everyone, suggested as you type", async () => {

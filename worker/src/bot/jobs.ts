@@ -58,14 +58,19 @@ export async function runJob(bot: Bot, job: Job): Promise<{ job: Job; delay: num
     }
     case "strike":
       return strike(bot, job);
+    case "honeypot":
+      return honeypot(bot, job);
     case "sticky":
       await moveStickyIfBuried(bot, job.channel);
       return [];
     case "ban": {
       const action = job.banned ? "ban" : "unban";
       const since = Math.floor(Date.now() / 1000) - OWN_CASE_SECONDS;
-      const own = await bot.env.DB.prepare("SELECT 1 FROM cases WHERE guild_id = ? AND user_id = ? AND action = ? AND created_at >= ?")
-        .bind(job.guild, job.user.id, action, since)
+      // A softban (honeypot) is the bot's own kick case, though Discord reports a ban and an unban.
+      const own = await bot.env.DB.prepare(
+        "SELECT 1 FROM cases WHERE guild_id = ? AND user_id = ? AND (action = ? OR (action = 'kick' AND moderator_id = ?)) AND created_at >= ?",
+      )
+        .bind(job.guild, job.user.id, action, bot.env.DISCORD_CLIENT_ID, since)
         .first();
       if (own) return [];
       // Banned from Discord's own menu or by another bot: the audit log says who did it and why.
@@ -139,6 +144,36 @@ async function strike(bot: Bot, job: Extract<Job, { kind: "strike" }>): Promise<
   if (status >= 300) return [];
   const c = await addCase(env, { guild_id: job.guild, action: "ban", user_id: job.user.id, moderator_id: env.DISCORD_CLIENT_ID, reason, duration: null });
   await say(`🔨 ${who} was banned: ${job.why}, after ${warned ? "a warning and a timeout" : "a timeout"}.`);
+  await logCase(bot, c, job.user);
+  return [];
+}
+
+const HONEYPOT_REASON = "Automod (honeypot): posted in the honeypot channel";
+
+/**
+ * Removes whoever posted in the honeypot channel. Nearly always a hacked account, so the default is a softban: banned
+ * to clear their last hour of messages everywhere, then unbanned at once, so its owner can come back once it's theirs
+ * again. The first post does it; the rest of the same burst are only deleted.
+ */
+async function honeypot(bot: Bot, job: Extract<Job, { kind: "honeypot" }>): Promise<{ job: Job; delay: number }[]> {
+  const { env } = bot;
+  const since = Math.floor(Date.now() / 1000) - STRIKE_COOLDOWN;
+  const done = await env.DB.prepare("SELECT 1 FROM cases WHERE guild_id = ? AND user_id = ? AND moderator_id = ? AND reason = ? AND created_at >= ?")
+    .bind(job.guild, job.user.id, env.DISCORD_CLIENT_ID, HONEYPOT_REASON, since)
+    .first();
+  if (done) return [];
+  const soft = job.action === "softban";
+  // Told first: once banned, a direct message can't reach them.
+  await bot.dm(job.user.id, {
+    content: soft
+      ? `Your account posted in a channel in **${job.server}** that only spam bots post in, so it was removed from the server and its messages from the last hour were deleted. If someone else got into your account, change your password and turn on two-factor authentication. You're welcome to rejoin.`
+      : `Your account posted in a channel in **${job.server}** that only spam bots post in, so it was banned.`,
+  });
+  const status = await bot.status("discord ban", "PUT", `/guilds/${job.guild}/bans/${job.user.id}`, { delete_message_seconds: BAN_CLEARS }, HONEYPOT_REASON);
+  check("discord ban", status);
+  if (status >= 300) return [];
+  const c = await addCase(env, { guild_id: job.guild, action: soft ? "kick" : "ban", user_id: job.user.id, moderator_id: env.DISCORD_CLIENT_ID, reason: HONEYPOT_REASON, duration: null });
+  if (soft) await bot.status("discord unban", "DELETE", `/guilds/${job.guild}/bans/${job.user.id}`, undefined, "Automod (honeypot): softban, so they can rejoin");
   await logCase(bot, c, job.user);
   return [];
 }

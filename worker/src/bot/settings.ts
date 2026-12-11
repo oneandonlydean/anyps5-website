@@ -18,6 +18,7 @@ import {
   type AnnounceKind,
   type Automod,
   type AutomodAction,
+  type HoneypotAction,
   type Interaction,
   type Settings,
 } from "./guild";
@@ -317,6 +318,45 @@ async function automod(env: Env, i: Interaction, guild: string, group: string | 
     return privately(ignored ? `Automod checks ${mention} again.` : `Automod now leaves ${mention} alone.`);
   }
 
+  if (!group && name === "honeypot") {
+    const action = text(options, "action");
+    const channel = value(options, "channel");
+    if (action === "off") {
+      if (!config.honeypot) return privately("There's no honeypot channel.");
+      const was = config.honeypot.channel;
+      delete config.honeypot;
+      await save(env, guild, "automod", config);
+      return privately(`<#${was}> is no longer a honeypot. Delete the channel, or its warning, if you don't need them.`);
+    }
+    if (!channel) {
+      return privately(
+        config.honeypot
+          ? `<#${config.honeypot.channel}> is the honeypot: whoever posts there is ${config.honeypot.action === "ban" ? "banned" : "softbanned"}. Turn it off with \`/automod honeypot action:Off\`.`
+          : "There's no honeypot channel. Make a new channel, then pick it with `/automod honeypot channel:`.",
+      );
+    }
+    const trap = { channel: String(channel), action: (action === "ban" ? "ban" : "softban") as HoneypotAction };
+    const what = trap.action === "ban" ? "is banned" : "is removed from the server and their messages from the last hour are deleted";
+    const posted = await new Bot(env).post(trap.channel, {
+      embeds: [
+        {
+          title: "⚠️ Don't post here",
+          description: `This channel is a trap for spam bots and hacked accounts. Whoever posts here ${what}.`,
+          color: 0xda373c,
+        },
+      ],
+    });
+    if ("status" in posted) return privately("I can't post in that channel. Give the bot **View Channel**, **Send Messages** and **Embed Links** there.");
+    config.honeypot = trap;
+    await save(env, guild, "automod", config);
+    return privately(
+      [
+        `<#${trap.channel}> is now a honeypot: whoever posts there ${what}. Moderators are left alone. I posted a warning there.`,
+        "Spam bots post in every channel they can see, so keep it visible to everyone and near the top of the channel list. With the moderation log set (`/logs set`), each one is logged.",
+      ].join("\n"),
+    );
+  }
+
   if (!group && name === "timeout") {
     const minutes = Number(value(options, "minutes"));
     config.timeoutMinutes = minutes;
@@ -334,6 +374,7 @@ async function automod(env: Env, i: Interaction, guild: string, group: string | 
       ...filters,
       `Blocked words: ${config.words.length ? config.words.map((w) => `||${w}||`).join(", ") : "none"}`,
       `Allowed sites: ${config.allowedLinks.join(", ") || "none"}`,
+      `Honeypot: ${config.honeypot ? `<#${config.honeypot.channel}> (${config.honeypot.action})` : "none"}`,
       `Ignored: ${[...config.ignoredChannels.map((c) => `<#${c}>`), ...config.ignoredRoles.map((r) => `<@&${r}>`)].join(", ") || "nothing"}`,
       `Warnings point to ${config.rulesChannel ? `<#${config.rulesChannel}>` : "the server's rules channel"}. The ladder's timeout lasts ${formatDuration(config.timeoutMinutes * 60)}. Members who can manage messages are never checked.`,
     ].join("\n"),

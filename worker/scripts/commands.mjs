@@ -502,6 +502,16 @@ export const COMMANDS = [
       sub("setup", "Turn on the recommended filters"),
       subWith("rules", "The rules channel warnings point to", [opt(T.channel, "channel", "The rules channel", true, { channel_types: TEXT_CHANNELS })]),
       subWith("test", "See what automod would do with a message", [opt(T.string, "message", "The message", true, { max_length: 2000 })]),
+      subWith("honeypot", "A channel only spam bots post in: whoever posts there is removed", [
+        opt(T.channel, "channel", "The channel (a new one nobody needs)", false, { channel_types: TEXT_CHANNELS }),
+        opt(T.string, "action", "What happens to whoever posts there (defaults to softban)", false, {
+          choices: [
+            { name: "Softban: removed, last hour of messages deleted, can rejoin", value: "softban" },
+            { name: "Ban", value: "ban" },
+            { name: "Off", value: "off" },
+          ],
+        }),
+      ]),
       subWith("timeout", "How long the ladder's timeout lasts (defaults to 24 hours)", [opt(T.int, "minutes", "Minutes", true, { min_value: 1, max_value: 40320 })]),
       sub("show", "Every filter and setting"),
     ],

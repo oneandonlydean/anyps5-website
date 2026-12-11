@@ -105,6 +105,30 @@ it("the same message in three channels is a hacked account: every copy goes, and
   expect(world.jobs.at(-1)!.job).toMatchObject({ kind: "strike", filter: "crosspost", severe: true });
 });
 
+it("the same image alone in three channels counts as the same message", () => {
+  const world = makeWorld({ automod: automod({ crosspost: { action: "strike", limit: 3 } }) });
+  const image = (id: string, channel_id: string, size = 48213) => message("", { id, channel_id, attachments: [{ filename: "image.png", url: `https://cdn/${id}`, size }] });
+  handle(world, "MESSAGE_CREATE", image("a", "c1"));
+  handle(world, "MESSAGE_CREATE", image("b", "c2", 999));
+  handle(world, "MESSAGE_CREATE", image("c", "c3"));
+  expect(world.jobs).toEqual([]);
+  handle(world, "MESSAGE_CREATE", image("d", "c4"));
+  expect(world.jobs.filter((j) => j.job.kind === "delete").map((j) => (j.job as any).message)).toEqual(["d", "a", "c"]);
+  expect(world.jobs.at(-1)!.job).toMatchObject({ kind: "strike", filter: "crosspost", severe: true });
+});
+
+it("a post in the honeypot channel removes whoever made it, even with no filters on; moderators are left alone", () => {
+  const world = makeWorld({ automod: automod({}, { honeypot: { channel: "trap", action: "softban" } }) });
+  handle(world, "MESSAGE_CREATE", message("hi", { channel_id: "general" }));
+  handle(world, "MESSAGE_CREATE", message("testing", { channel_id: "trap", member: { roles: ["mod"] } }));
+  expect(world.jobs).toEqual([]);
+  handle(world, "MESSAGE_CREATE", message("", { id: "img", channel_id: "trap", attachments: [{ filename: "beast.png", url: "x" }] }));
+  expect(world.jobs.map((j) => j.job)).toEqual([
+    { kind: "delete", channel: "trap", message: "img", reason: "Automod (honeypot): posted in the honeypot channel" },
+    { kind: "honeypot", guild: "g1", server: "AnyPS5", channel: "trap", user: { id: "u1", username: "member" }, action: "softban" },
+  ]);
+});
+
 it("ETA questions are removed and answered, at most every 3 minutes per channel", () => {
   const world = makeWorld({ automod: automod({ eta: { action: "answer" } }) });
   handle(world, "MESSAGE_CREATE", message("when will gta 6 work?", { id: "q1" }));
@@ -259,6 +283,35 @@ it("a ban from outside the bot becomes a case naming who did it, from the audit 
   await addCase(env, { guild_id: "g1", action: "ban", user_id: "u2", moderator_id: "mod", reason: null, duration: null });
   await runJob(new Bot(env), { kind: "ban", guild: "g1", user: { id: "u2", username: "x" }, banned: true });
   expect(calls).toHaveLength(1);
+});
+
+it("the honeypot softbans: a ban that clears an hour of messages, then an unban, logged as one kick", async () => {
+  await env.DB.prepare("INSERT INTO guild_settings VALUES ('g1', 'logs', '{\"moderation\":\"modlog\"}', 0)").run();
+  const calls = mockFetch({
+    [`PUT ${API}/guilds/g1/bans/u1`]: () => new Response(null, { status: 204 }),
+    [`DELETE ${API}/guilds/g1/bans/u1`]: () => new Response(null, { status: 204 }),
+    [`POST ${API}/users/@me/channels`]: () => json({ id: "dm" }),
+    [`POST ${API}/channels/`]: () => json({ id: "x" }),
+  });
+  const user = { id: "u1", username: "member" };
+  const job: Job = { kind: "honeypot", guild: "g1", server: "AnyPS5", channel: "trap", user, action: "softban" };
+  await runJob(new Bot(env), job);
+  expect(calls.map((c) => `${c.method} ${c.url.slice(API.length)}`)).toEqual([
+    "POST /users/@me/channels",
+    "POST /channels/dm/messages",
+    "PUT /guilds/g1/bans/u1",
+    "DELETE /guilds/g1/bans/u1",
+    "POST /channels/modlog/messages",
+  ]);
+  expect(JSON.parse(calls[1]!.body).content).toContain("You're welcome to rejoin.");
+  expect(JSON.parse(calls[2]!.body)).toEqual({ delete_message_seconds: 3600 });
+  expect(await env.DB.prepare("SELECT action, moderator_id FROM cases").all().then((r) => r.results)).toEqual([{ action: "kick", moderator_id: "app123" }]);
+
+  // The rest of the burst, and Discord's own ban and unban events, add nothing.
+  await runJob(new Bot(env), job);
+  await runJob(new Bot(env), { kind: "ban", guild: "g1", user, banned: true });
+  await runJob(new Bot(env), { kind: "ban", guild: "g1", user, banned: false });
+  expect(calls).toHaveLength(5);
 });
 
 it("a job Discord refuses for good is dropped; one that fails for now is retried", async () => {

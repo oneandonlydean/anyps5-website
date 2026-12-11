@@ -108,7 +108,7 @@ Every command answers only the person who ran it, except `/faq`, `/rules` and `/
 | `/announce set\|off\|show` | Where the bot posts merges, releases, game news and summaries | Admins |
 | `/welcome join\|leave\|off\|show` | Messages for members joining and leaving | Admins |
 | `/autorole add\|remove\|list` | Roles every new member gets | Admins |
-| `/automod filter\|words\|links\|ignore\|setup\|rules\|test\|timeout\|show` | Catch spam, links, invites and blocked words | Admins |
+| `/automod filter\|words\|links\|ignore\|setup\|rules\|test\|honeypot\|timeout\|show` | Catch spam, links, invites and blocked words | Admins |
 | `/sticky set\|remove\|pause\|resume\|list` | Keep a message at the bottom of this channel | Admins |
 | `/votekicks on\|off\|channel\|show` | Community votes to ban or silence members | Admins |
 

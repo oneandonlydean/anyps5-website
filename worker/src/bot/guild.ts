@@ -248,7 +248,13 @@ export interface Automod {
   timeoutMinutes: number;
   /** The channel warnings point to; defaults to the server's own rules channel. */
   rulesChannel?: string;
+  /**
+   * A channel nobody should post in. Spam from hacked accounts lands in every channel, so whoever posts here is
+   * removed: a softban (banned and unbanned, which clears their last hour of messages) or a ban.
+   */
+  honeypot?: { channel: string; action: HoneypotAction };
 }
+export type HoneypotAction = "softban" | "ban";
 
 /** Community votes (votes.ts): off until an admin turns them on with /votekicks on. */
 export interface Votes {
