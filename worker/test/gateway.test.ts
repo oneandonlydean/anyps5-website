@@ -194,7 +194,7 @@ it("logs edits and deletions with what the message said, and notes automod's del
 
   world.jobs.length = 0;
   handle(world, "MESSAGE_DELETE", { id: "e1", guild_id: "g1", channel_id: "general" });
-  expect((world.jobs[0]!.job as any).message.embeds[0].description).toBe("**A message from <@u1> was deleted in <#general>**\nsecond");
+  expect((world.jobs[0]!.job as any).message.embeds[0].description).toBe("**A message from [member](https://discord.com/users/u1) was deleted in <#general>**\nsecond");
   // Logged once, then forgotten, so a second /purge doesn't count it again.
   expect(world.message("e1")).toBeUndefined();
 
@@ -230,9 +230,9 @@ it("logs nickname and role changes, and leaving with the roles they had", () => 
   const user = { id: "5", username: "someone" };
   handle(world, "GUILD_MEMBERS_CHUNK", { guild_id: "g1", members: [{ user, roles: ["a"], nick: null }] });
   handle(world, "GUILD_MEMBER_UPDATE", { guild_id: "g1", user, roles: ["b"], nick: "Nick" });
-  expect((world.jobs[0]!.job as any).message.embeds[0].description).toBe("**<@5> was updated**\nNickname: _none_ → **Nick**\nGot <@&b>\nLost <@&a>");
+  expect((world.jobs[0]!.job as any).message.embeds[0].description).toBe("**[someone](https://discord.com/users/5) was updated**\nNickname: _none_ → **Nick**\nGot <@&b>\nLost <@&a>");
   handle(world, "GUILD_MEMBER_REMOVE", { guild_id: "g1", user });
-  expect((world.jobs[1]!.job as any).message.embeds[0].description).toBe("**<@5> left**\nRoles: <@&b>");
+  expect((world.jobs[1]!.job as any).message.embeds[0].description).toBe("**[someone](https://discord.com/users/5) left**\nRoles: <@&b>");
   expect(world.jobs[2]!.job).toEqual({ kind: "post", channel: "lobby", message: { content: "someone left" } });
 });
 
@@ -243,9 +243,9 @@ it("logs a timeout given or taken off, and waits for the audit log before saying
   const until = new Date((world.now() + 3600) * 1000).toISOString();
   handle(world, "GUILD_MEMBER_UPDATE", { guild_id: "g1", user, roles: [], nick: null, communication_disabled_until: until });
   expect(world.jobs[0]).toMatchObject({ delay: 3, job: { kind: "memberlog", change: "updated", at: world.now() } });
-  expect((world.jobs[0]!.job as any).message.embeds[0].description).toBe(`**<@6> was updated**\nTimed out until <t:${world.now() + 3600}:f>`);
+  expect((world.jobs[0]!.job as any).message.embeds[0].description).toBe(`**[someone](https://discord.com/users/6) was updated**\nTimed out until <t:${world.now() + 3600}:f>`);
   handle(world, "GUILD_MEMBER_UPDATE", { guild_id: "g1", user, roles: [], nick: null, communication_disabled_until: null });
-  expect((world.jobs[1]!.job as any).message.embeds[0].description).toBe("**<@6> was updated**\nTimeout taken off");
+  expect((world.jobs[1]!.job as any).message.embeds[0].description).toBe("**[someone](https://discord.com/users/6) was updated**\nTimeout taken off");
 });
 
 /** An audit log entry made now. */
@@ -271,20 +271,20 @@ it("the member log says who kicked someone, and a kick from Discord's menu becom
   await env.DB.prepare("INSERT INTO guild_settings VALUES ('g1', 'logs', '{\"moderation\":\"modlog\"}', 0) ON CONFLICT DO UPDATE SET value = excluded.value").run();
   let entries: unknown[] = [auditEntry(20, "u9", "mod7", "spamming")];
   const calls = mockFetch({
-    [`GET ${API}/guilds/g1/audit-logs`]: () => json({ audit_log_entries: entries }),
+    [`GET ${API}/guilds/g1/audit-logs`]: () => json({ audit_log_entries: entries, users: [{ id: "mod7", username: "mod_7", global_name: "Mod Seven" }] }),
     [`POST ${API}/channels/`]: () => json({ id: "x" }),
   });
   const logged = () => calls.filter((c) => c.url.endsWith("/channels/memberlog/messages")).map((c) => JSON.parse(c.body).embeds[0].description);
 
   await runJob(new Bot(env), memberLogJob("left", "**<@u9> left**\nRoles: <@&community>"));
-  expect(logged().at(-1)).toBe("**<@u9> was kicked** by <@mod7>\nReason: spamming\nRoles: <@&community>");
+  expect(logged().at(-1)).toBe("**[member](https://discord.com/users/u9) was kicked** by [Mod Seven](https://discord.com/users/mod7)\nReason: spamming\nRoles: <@&community>");
   expect(await env.DB.prepare("SELECT action, moderator_id, reason FROM cases WHERE user_id = 'u9'").first()).toEqual({ action: "kick", moderator_id: "mod7", reason: "spamming" });
   expect(calls.some((c) => c.url.endsWith("/channels/modlog/messages"))).toBe(true);
 
   // A role a moderator gave says who; a nickname they changed themselves doesn't.
   entries = [auditEntry(25, "u9", "mod7")];
   await runJob(new Bot(env), memberLogJob("updated", "**<@u9> was updated**\nGot <@&vip>"));
-  expect(logged().at(-1)).toBe("**<@u9> was updated**\nGot <@&vip>\nBy <@mod7>");
+  expect(logged().at(-1)).toBe("**<@u9> was updated**\nGot <@&vip>\nBy [Mod Seven](https://discord.com/users/mod7)");
   entries = [auditEntry(24, "u9", "u9")];
   await runJob(new Bot(env), memberLogJob("updated", "**<@u9> was updated**\nNickname: _none_ → **Me**"));
   expect(logged().at(-1)).toBe("**<@u9> was updated**\nNickname: _none_ → **Me**");

@@ -1,5 +1,5 @@
 import type { Job } from "./events";
-import { addCase, formatDuration, logCase, noticeFor, type Bot, type Case } from "./guild";
+import { addCase, displayName, formatDuration, logCase, noticeFor, profile, type Bot, type Case, type User } from "./guild";
 import { HttpError } from "./http";
 import { moveStickyIfBuried } from "./sticky";
 
@@ -209,21 +209,24 @@ interface AuditEntry {
 async function memberLog(bot: Bot, job: Extract<Job, { kind: "memberlog" }>): Promise<{ job: Job; delay: number }[]> {
   const wanted = job.change === "left" ? [AUDIT_KICK, AUDIT_BAN] : [AUDIT_MEMBER_UPDATE, AUDIT_MEMBER_ROLES];
   let entry: AuditEntry | undefined;
+  let executor: User | undefined;
   const res = await bot.call("discord audit log", "GET", `/guilds/${job.guild}/audit-logs?limit=25`);
   if (res.ok) {
-    const { audit_log_entries } = await res.json<{ audit_log_entries: AuditEntry[] }>();
+    const { audit_log_entries, users } = await res.json<{ audit_log_entries: AuditEntry[]; users?: User[] }>();
     entry = audit_log_entries.find((e) => e.target_id === job.user.id && wanted.includes(e.action_type) && idTime(e.id) >= job.at - AUDIT_WINDOW);
+    executor = users?.find((u) => u.id === entry?.user_id);
   } else await res.body?.cancel();
 
+  const by = (e: AuditEntry) => (executor?.id === e.user_id ? profile(e.user_id, displayName(executor)) : `<@${e.user_id}>`);
   const [first] = job.message.embeds as Record<string, unknown>[];
   const embed = { ...first };
   if (entry && job.change === "left") {
     const kicked = entry.action_type === AUDIT_KICK;
     const roles = job.roles?.length ? `\nRoles: ${job.roles.map((r) => `<@&${r}>`).join(" ")}` : "";
-    embed.description = `**<@${job.user.id}> was ${kicked ? "kicked" : "banned"}** by <@${entry.user_id}>${entry.reason ? `\nReason: ${entry.reason}` : ""}${roles}`;
+    embed.description = `**${profile(job.user.id, displayName(job.user))} was ${kicked ? "kicked" : "banned"}** by ${by(entry)}${entry.reason ? `\nReason: ${entry.reason}` : ""}${roles}`;
     embed.color = kicked ? 0xe8743b : 0xda373c;
   } else if (entry && entry.user_id !== job.user.id) {
-    embed.description = `${String(embed.description)}\nBy <@${entry.user_id}>${entry.reason ? ` · ${entry.reason}` : ""}`;
+    embed.description = `${String(embed.description)}\nBy ${by(entry)}${entry.reason ? ` · ${entry.reason}` : ""}`;
   }
   const posted = await bot.post(job.channel, { embeds: [embed] });
   if ("status" in posted) check("discord post", posted.status);

@@ -384,7 +384,27 @@ export const caseTitle = (c: Case) => `${VERB[c.action][0]} · case ${c.number}`
 export const VOTE = "vote";
 
 /** Who acted: a moderator, automod (the bot), a community vote, or someone the audit log didn't name ("0"). */
-const moderator = (id: string, botId: string) => (id === botId ? "automod" : id === VOTE ? "a community vote" : id === "0" ? "someone" : `<@${id}>`);
+const moderator = (id: string, botId: string, name?: string | null) =>
+  id === botId ? "automod" : id === VOTE ? "a community vote" : id === "0" ? "someone" : name ? profile(id, name) : `<@${id}>`;
+
+/** The name people go by in Discord. */
+export const displayName = (u: Pick<User, "username" | "global_name">) => u.global_name || u.username;
+
+/**
+ * Someone as their name, linking to their Discord profile. The logs use this rather than a <@id> mention: a mention
+ * shows as a bare number for anyone who has left, or whom the reader's Discord hasn't loaded yet.
+ */
+export const profile = (id: string, name: string) => `[${name.replace(/[\\[\]()*_~`|>]/g, "\\$&")}](https://discord.com/users/${id})`;
+
+/** Someone's name from Discord, for a log entry that only has their id; null if it can't be had. */
+export async function nameOf(bot: Bot, id: string): Promise<string | null> {
+  try {
+    const res = await bot.call("discord user", "GET", `/users/${id}`);
+    if (res.ok) return displayName(await res.json<User>());
+    await res.body?.cancel();
+  } catch {}
+  return null;
+}
 
 /** A case as a line, for /warnings. */
 export const caseLine = (c: Case, botId: string) =>
@@ -394,14 +414,17 @@ export const caseLine = (c: Case, botId: string) =>
 export async function logCase(bot: Bot, c: Case, user?: User, extra: { name: string; value: string }[] = []): Promise<void> {
   const { moderation } = await getSetting(bot.env, c.guild_id, "logs");
   if (!moderation) return;
+  const member = user ? displayName(user) : await nameOf(bot, c.user_id);
+  const person = /^\d+$/.test(c.moderator_id) && c.moderator_id !== "0" && c.moderator_id !== bot.env.DISCORD_CLIENT_ID;
+  const by = person ? await nameOf(bot, c.moderator_id) : null;
   const posted = await bot.post(moderation, {
     embeds: [
       {
         title: caseTitle(c),
         color: VERB[c.action][1],
         fields: [
-          { name: "Member", value: `<@${c.user_id}>${user ? ` (${user.username})` : ""}\n\`${c.user_id}\``, inline: true },
-          { name: "Moderator", value: moderator(c.moderator_id, bot.env.DISCORD_CLIENT_ID).replace(/^[a-z]/, (x) => x.toUpperCase()), inline: true },
+          { name: "Member", value: `${member ? profile(c.user_id, member) : `<@${c.user_id}>`}\n\`${c.user_id}\``, inline: true },
+          { name: "Moderator", value: moderator(c.moderator_id, bot.env.DISCORD_CLIENT_ID, by).replace(/^[a-z]/, (x) => x.toUpperCase()), inline: true },
           ...(c.duration ? [{ name: "Duration", value: formatDuration(c.duration), inline: true }] : []),
           { name: "Reason", value: (c.reason ?? "No reason given").slice(0, 1024) },
           ...extra.map((f) => ({ ...f, value: f.value.slice(0, 1024) })),

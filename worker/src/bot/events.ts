@@ -1,5 +1,5 @@
 import { scan, type Filter, type MessageFacts, type RulesIndex, type Verdict } from "./automod-rules";
-import { actionOf, P, permissionsOf, type Automod, type HoneypotAction, type Member, type Role, type Settings, type User } from "./guild";
+import { actionOf, displayName, P, permissionsOf, profile, type Automod, type HoneypotAction, type Member, type Role, type Settings, type User } from "./guild";
 import { emojiKey, type ReactionPanel } from "./roles";
 import { renderWelcome } from "./settings";
 
@@ -332,7 +332,7 @@ function onEdit(world: World, m: MessageEvent): void {
       embeds: [
         {
           author: { name: before.author_name },
-          description: `**<@${before.author_id}> edited a message in <#${m.channel_id}>** · [Jump](${jump(m.guild_id, m.channel_id, m.id)})`,
+          description: `**${profile(before.author_id, before.author_name)} edited a message in <#${m.channel_id}>** · [Jump](${jump(m.guild_id, m.channel_id, m.id)})`,
           color: COLORS.edit,
           fields: [
             { name: "Before", value: clip(before.content || "_empty_", 1024) },
@@ -375,7 +375,7 @@ function logDeleted(world: World, guild: string, channelId: string, ids: string[
       embeds: [
         {
           author: { name: m.author_name },
-          description: clip(`**A message from <@${m.author_id}> was deleted in <#${channelId}>${automod ? ` by automod (${automod})` : ""}**\n${m.content}`, 4096),
+          description: clip(`**A message from ${profile(m.author_id, m.author_name)} was deleted in <#${channelId}>${automod ? ` by automod (${automod})` : ""}**\n${m.content}`, 4096),
           color: COLORS.delete,
           ...(m.attachments.length ? { fields: [{ name: "Attachments", value: clip(m.attachments.join("\n"), 1024) }] } : {}),
           footer: { text: `User ${m.author_id} · Message ${m.id}` },
@@ -392,7 +392,7 @@ const AUDIT_DELAY = 3;
 function memberLog(world: World, guild: string, description: string, color: number, user: User, audit?: { change: "left" | "updated"; roles?: string[] }): void {
   const channel = world.settings(guild)?.logs.members;
   if (!channel) return;
-  const message = { embeds: [{ author: { name: user.username }, description, color, footer: { text: `User ${user.id}` }, timestamp: new Date(world.now() * 1000).toISOString() }] };
+  const message = { embeds: [{ author: { name: displayName(user), url: `https://discord.com/users/${user.id}` }, description, color, footer: { text: `User ${user.id}` }, timestamp: new Date(world.now() * 1000).toISOString() }] };
   if (!audit) return world.enqueue({ kind: "post", channel, message });
   world.enqueue({ kind: "memberlog", guild, channel, user, message, at: world.now(), ...audit }, AUDIT_DELAY);
 }
@@ -422,7 +422,7 @@ function onJoin(world: World, d: Member & { guild_id: string; user: User }): voi
   memberLog(
     world,
     d.guild_id,
-    `**<@${d.user.id}> joined** · account made <t:${Math.floor(createdAt(d.user.id))}:R>${age < NEW_ACCOUNT_DAYS * 86400 ? " · ⚠️ new account" : ""}`,
+    `**${profile(d.user.id, displayName(d.user))} joined** · account made <t:${Math.floor(createdAt(d.user.id))}:R>${age < NEW_ACCOUNT_DAYS * 86400 ? " · ⚠️ new account" : ""}`,
     COLORS.join,
     d.user,
   );
@@ -436,7 +436,7 @@ function onLeave(world: World, d: { guild_id: string; user: User }): void {
   const before = world.member(d.guild_id, d.user.id);
   world.forgetMember(d.guild_id, d.user.id);
   const roles = before?.roles.filter((r) => r !== d.guild_id) ?? [];
-  memberLog(world, d.guild_id, `**<@${d.user.id}> left**${roles.length ? `\nRoles: ${roles.map((r) => `<@&${r}>`).join(" ")}` : ""}`, COLORS.leave, d.user, { change: "left", roles });
+  memberLog(world, d.guild_id, `**${profile(d.user.id, displayName(d.user))} left**${roles.length ? `\nRoles: ${roles.map((r) => `<@&${r}>`).join(" ")}` : ""}`, COLORS.leave, d.user, { change: "left", roles });
   const leave = world.settings(d.guild_id)?.welcome.leave;
   if (leave && !d.user.bot) {
     world.enqueue({ kind: "post", channel: leave.channel, message: { content: renderWelcome(leave.message, d.user, state?.name ?? "the server", state?.memberCount) } });
@@ -463,7 +463,7 @@ function onUpdate(world: World, d: Member & { guild_id: string; user: User }): v
     if (timedOut) changes.push(`Timed out until <t:${Math.floor(Date.parse(until!) / 1000)}:f>`);
     else if (was) changes.push("Timeout taken off");
   }
-  if (changes.length) memberLog(world, d.guild_id, `**<@${d.user.id}> was updated**\n${changes.join("\n")}`, COLORS.member, d.user, { change: "updated" });
+  if (changes.length) memberLog(world, d.guild_id, `**${profile(d.user.id, displayName(d.user))} was updated**\n${changes.join("\n")}`, COLORS.member, d.user, { change: "updated" });
 }
 
 interface ReactionEvent {
