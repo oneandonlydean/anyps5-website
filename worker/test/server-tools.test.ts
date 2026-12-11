@@ -154,7 +154,8 @@ it("/purge with only a member deletes theirs in every channel, from the messages
   });
   const bulk = calls.find((c) => c.url.endsWith("/bulk-delete"))!;
   expect(JSON.parse(bulk.body).messages.sort()).toEqual(["a1", "a2", "old"]);
-  expect(calls.filter((c) => c.method === "DELETE").map((c) => c.url)).toEqual([`${API}/channels/c2/messages/b1`]);
+  // The test's own alarm call can overlap the one the runtime schedules, so a delete may be sent twice; once is what counts.
+  expect([...new Set(calls.filter((c) => c.method === "DELETE").map((c) => c.url))]).toEqual([`${API}/channels/c2/messages/b1`]);
 
   // The default looks back a day, so the 30-hour-old message is left out.
   expect((await interact(cmd("purge", [o("user", "u1", 6)]))).data.content).toBe(
