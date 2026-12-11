@@ -131,12 +131,12 @@ async function refresh(bot: Bot, panel: Panel): Promise<boolean> {
  */
 const LINKED_TITLE = "Contributor role";
 const LINKED_DESCRIPTION = [
-  "Merged a pull request into AnyPS5? Get the Contributor role:",
+  "Merged 5 or more pull requests into AnyPS5? Get the Contributor role:",
   "1. Click the server's name at the top, then **Linked Roles**.",
   "2. Pick **Contributor** and connect **AnyPS5**: sign in with Discord, then GitHub.",
   "3. Back in Discord, click **Finish**.",
   "",
-  "It keeps up with your merges, and `/profile` shows them.",
+  "Not at 5 yet? `/profile` shows your count. Come back and claim it once you're there.",
 ].join("\n");
 
 const CANNOT_POST = "I can't post in that channel. Give the bot **View Channel**, **Send Messages** and **Embed Links** there.";
