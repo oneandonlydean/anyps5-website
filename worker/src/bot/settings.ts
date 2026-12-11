@@ -104,7 +104,8 @@ export async function serverRules(env: Env, bot: Bot, channels: string[]): Promi
   const eta = data?.answers?.find((a) => a.topic === "eta")?.text;
   // The compatibility list's store games, so automod knows one's name when someone asks where to download it. Free
   // homebrew and apps (VLC, SuperTuxKart) are fine to ask about.
-  const games = data?.games.filter((g) => g.kind === "retail").map((g) => g.name) ?? [];
+  // Store games, the hidden ones included: asking where to download one is still caught.
+  const games = [...(data?.games.filter((g) => g.kind === "retail").map((g) => g.name) ?? []), ...(data?.hiddenGames ?? [])];
   return { text: texts.filter(Boolean).join("\n"), ...(eta ? { eta: links(env, eta) } : {}), games };
 }
 

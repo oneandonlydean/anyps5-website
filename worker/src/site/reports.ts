@@ -4,6 +4,7 @@ import { checkReport, MAX_REPORT_BYTES, SITE_STAGE, validateRunReport, type RunR
 import type { Env } from "../bot/env";
 import { currentAccount, isMaintainer, type Account } from "./auth";
 import { json, nowSeconds, problem, sameOrigin, sha256 } from "./http";
+import { isHidden } from "../../../src/lib/hidden";
 import { requestRebuild } from "./rebuild";
 
 const PER_DAY = 30;
@@ -179,6 +180,7 @@ export async function acceptUpload(
   const chosen = choices.titleId?.trim().toUpperCase() || null;
   const titleId = report.game.titleId ?? chosen;
   if (!titleId) return json({ error: "This report doesn't say which game it was. Choose the game, then upload again.", needsGame: true }, 400);
+  if (isHidden([titleId])) return problem(403, "Reports for this game aren't taken.");
   // A chosen game that isn't on the list yet needs its name, and a maintainer checks the two match before it shows.
   let titleName: string | null = null;
   if (!report.game.titleId) {

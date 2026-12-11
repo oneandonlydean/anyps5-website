@@ -1,9 +1,10 @@
 import { existsSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import sharp from "sharp";
 import { generated, readJson, root, writeJson } from "./lib/files";
 import { mediaId, SHOT_SIZES } from "../src/lib/screenshots";
+import { isHidden } from "../src/lib/hidden";
 import type { Shot, Thread } from "../src/lib/schema";
 
 /**
@@ -64,7 +65,12 @@ async function main() {
   const previous = await readJson<Record<string, Shot>>(OUT, {});
   await mkdir(DIR, { recursive: true });
 
-  const sources = [...new Set(threads.flatMap((t) => t.media.map((m) => m.src)))];
+  // Hidden games' screenshots aren't copied, and copies made before they were hidden are removed.
+  const sources = [...new Set(threads.filter((t) => !isHidden(t.titleIds)).flatMap((t) => t.media.map((m) => m.src)))];
+  const kept = new Set(sources);
+  for (const src of threads.filter((t) => isHidden(t.titleIds)).flatMap((t) => t.media.map((m) => m.src))) {
+    if (!kept.has(src)) await Promise.all(files(mediaId(src)).map((f) => rm(f, { force: true })));
+  }
   const stale = (shot: Shot | undefined, id: string) =>
     !shot || ("skipped" in shot ? shot.skipped === "failed" && Date.now() - Date.parse(shot.checked) > RETRY_DAYS * 864e5 : !files(id).every(existsSync));
   const todo = sources.filter((src) => stale(previous[mediaId(src)], mediaId(src)));

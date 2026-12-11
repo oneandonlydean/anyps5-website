@@ -3,6 +3,7 @@ import { generated, readJson, writeJson } from "./lib/files";
 import { vibrantColor } from "../src/lib/color";
 import { loadGenerated, loadOverlays } from "../src/lib/load";
 import { groupGames, type Identity } from "../src/lib/resolve";
+import { isHidden } from "../src/lib/hidden";
 import type { Art, Thread, Title } from "../src/lib/schema";
 import type { UploadExport } from "../src/lib/uploads";
 
@@ -153,8 +154,10 @@ async function main() {
   const force = process.argv.includes("--force");
   const titles = await loadGenerated<Record<string, Title>>("titles.json", {});
   const uploads = (await loadGenerated<UploadExport | null>("uploads.json", null))?.uploads ?? [];
-  const identities = groupGames(await loadGenerated<Thread[]>("threads.json", []), await loadOverlays(), titles, uploads);
+  // Hidden games get no art fetched or copied.
+  const identities = groupGames(await loadGenerated<Thread[]>("threads.json", []), await loadOverlays(), titles, uploads).filter((i) => !isHidden(i.titleIds));
   const cache = await readJson<Record<string, Art>>(OUT, {});
+  for (const key of Object.keys(cache)) if (isHidden([key])) delete cache[key];
   const now = Date.now();
   const queue = identities.filter((i) => force || !isFresh(cache[i.key], now));
   const failed: string[] = [];

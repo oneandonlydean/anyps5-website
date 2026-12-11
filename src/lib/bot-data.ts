@@ -5,6 +5,8 @@ import { buildLabel, reportBuild, uploadBuild, type BuildData, type Tested } fro
 import { gameSeries } from "./compat-history";
 import { getBuilds, getGames, getNeeds, getRetest, getScreenshots, getTested, getTrackedGames } from "./data";
 import { loadBotText, loadGenerated } from "./load";
+import { HIDDEN_TITLE_IDS } from "./hidden";
+import type { Title } from "./schema";
 import { openFunctions, tallyWanted } from "./needs";
 import { newReportUrl } from "./site";
 import { stageRank, type StageOrNone } from "./stages";
@@ -245,6 +247,7 @@ async function build() {
     getScreenshots(),
     guide(),
   ]);
+  const titles = await loadGenerated<Record<string, Title>>("titles.json", {});
   const code = await loadGenerated<{ total: number; commits?: number; people: { login: string; contributions: number }[] }>("contributors.json", { total: 0, people: [] });
   const now = Date.now();
   // Games per stage now, a week ago and a month ago (or the first day there is, while there are fewer).
@@ -301,6 +304,8 @@ async function build() {
     },
     stages: { now: day(0)?.counts ?? {}, week: { date: day(7)?.date ?? null, counts: day(7)?.counts ?? {} }, month: { date: day(30)?.date ?? null, counts: day(30)?.counts ?? {} } },
     testers: testers(games, now),
+    /** Store games the site hides (hidden.ts), by name: not listed anywhere, but the automod still knows them. */
+    hiddenGames: [...new Set([...HIDDEN_TITLE_IDS].map((id) => titles[id]?.name).filter((n): n is string => Boolean(n)))],
     /**
      * Commits as the home page counts them: on the default branch, by everyone who authored one (people without a GitHub
      * account included), and per GitHub login, for the bot to show next to merged pull requests.

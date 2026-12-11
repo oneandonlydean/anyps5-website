@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import sharp from "sharp";
 import { generated, readJson } from "./lib/files";
 import { COPIED, COPY_DIR, COPY_WIDTHS, copyFile } from "../src/lib/art";
+import { isHidden } from "../src/lib/hidden";
 import type { Art } from "../src/lib/schema";
 
 /**
@@ -32,7 +33,7 @@ async function copy(url: string): Promise<void> {
 
 async function main() {
   const art = await readJson<Record<string, Art>>(generated("art.json"), {});
-  const urls = [...new Set(Object.values(art).flatMap((a) => [a.square, a.cover, a.hero, a.logo]))].filter((url): url is string => !!url && COPIED.test(url));
+  const urls = [...new Set(Object.entries(art).filter(([key]) => !isHidden([key])).flatMap(([, a]) => [a.square, a.cover, a.hero, a.logo]))].filter((url): url is string => !!url && COPIED.test(url));
   const todo = urls.filter((url) => !done(url));
   await mkdir(COPY_DIR, { recursive: true });
 

@@ -393,3 +393,14 @@ it("lists each database's applied migrations, for a deploy to check against", as
   expect(migrations).toContain("0006_verified.sql");
   expect(bot).toContain("0006_votes.sql");
 });
+
+it("takes no uploads for a hidden game, whether the report names it or the uploader chooses it", async () => {
+  const cookie = await signIn("tester", 42);
+  const named = fresh() as { game: { titleId: string | null } };
+  named.game.titleId = "PPSA38500";
+  expect(await (await post("/api/reports", named, cookie)).json()).toMatchObject({ error: "Reports for this game aren't taken." });
+  const chosen = fresh() as { game: { titleId: string | null } };
+  chosen.game.titleId = null;
+  const res = await post("/api/reports?titleId=ppsa38500", chosen, cookie);
+  expect(res.status).toBe(403);
+});

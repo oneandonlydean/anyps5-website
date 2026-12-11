@@ -12,6 +12,7 @@ import { testedOn, type BuildData, type BuildInfo, type Tested } from "./builds"
 export const getCommunity = () =>
   loadGenerated<UploadExport>("uploads.json", { generated: null, uploads: [], hidden: { screenshots: [], art: [] } });
 import { stageRank } from "./stages";
+import { isHidden } from "./hidden";
 
 let cache: Promise<Game[]> | undefined;
 
@@ -26,6 +27,7 @@ async function load(): Promise<Game[]> {
   ]);
   const extra = { uploads: community.uploads, hiddenArt: new Set(community.hidden.art) };
   return groupGames(visibleThreads(threads, community.uploads), overlays, titles, community.uploads)
+    .filter((identity) => !isHidden(identity.titleIds))
     .map((identity) => resolveGame(identity, titles, issues, art, extra))
     .sort((a, b) => stageRank(b.stage) - stageRank(a.stage) || b.updated.localeCompare(a.updated));
 }
