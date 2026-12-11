@@ -52,8 +52,13 @@ export async function runJob(bot: Bot, job: Job): Promise<{ job: Job; delay: num
       return [];
     }
     case "role": {
-      const status = await bot.status("discord member role", "PUT", `/guilds/${job.guild}/members/${job.user}/roles/${job.role}`, undefined, job.reason);
+      const status = await bot.status("discord member role", job.remove ? "DELETE" : "PUT", `/guilds/${job.guild}/members/${job.user}/roles/${job.role}`, undefined, job.reason);
       check("discord member role", status);
+      return [];
+    }
+    case "unreact": {
+      const status = await bot.status("discord reaction remove", "DELETE", `/channels/${job.channel}/messages/${job.message}/reactions/${job.emoji}/${job.user}`);
+      check("discord reaction remove", status);
       return [];
     }
     case "strike":

@@ -22,6 +22,15 @@ const GUILD = {
   threads: [{ id: "thread1", parent_id: "quiet" }],
 };
 
+/** Reaction role panels by message: a toggle one, an add-only one and a unique one. */
+const panelOf = (mode: "toggle" | "add" | "unique") => ({
+  guild: "g1",
+  channel: "verify",
+  mode,
+  roles: { "👤": { role: "community", path: encodeURIComponent("👤") }, "📚": { role: "pings", path: encodeURIComponent("📚") }, "123": { role: "custom", path: "blob%3A123" } },
+});
+const REACTION_PANELS: Record<string, ReturnType<typeof panelOf>> = { toggle: panelOf("toggle"), add: panelOf("add"), unique: panelOf("unique") };
+
 /** An in-memory gateway for events.ts. */
 function makeWorld(settings: Partial<Settings> = {}) {
   const jobs: { job: Job; delay?: number }[] = [];
@@ -33,6 +42,7 @@ function makeWorld(settings: Partial<Settings> = {}) {
     jobs,
     botId: "app123",
     hasSticky: (channel) => channel === "stuck",
+    reactionPanel: (message) => REACTION_PANELS[message],
     stickyQueued: new Map(),
     tick: (s) => (t += s),
     settings: () => ({ ...structuredClone(DEFAULTS), ...settings }),
@@ -127,6 +137,31 @@ it("a post in the honeypot channel removes whoever made it, even with no filters
     { kind: "delete", channel: "trap", message: "img", reason: "Automod (honeypot): posted in the honeypot channel" },
     { kind: "honeypot", guild: "g1", server: "AnyPS5", channel: "trap", user: { id: "u1", username: "member" }, action: "softban" },
   ]);
+});
+
+it("reaction role panels: reacting gives the role, taking it off takes it back, and others' reactions are ignored", () => {
+  const world = makeWorld();
+  const react = (message: string, emoji: { id?: string; name: string }, added = true, extra = {}) =>
+    handle(world, added ? "MESSAGE_REACTION_ADD" : "MESSAGE_REACTION_REMOVE", { user_id: "u1", message_id: message, channel_id: "verify", guild_id: "g1", emoji, member: { roles: ["pings"] }, ...extra });
+  const roleJobs = () => world.jobs.map((j) => j.job).map((j: any) => `${j.kind} ${j.remove ? "-" : "+"}${j.role ?? j.emoji}`);
+
+  react("toggle", { name: "👤" });
+  react("toggle", { name: "👤" }, false);
+  // A custom emoji matches by id, and a Unicode one with or without its variation selector.
+  react("toggle", { id: "123", name: "renamed" });
+  react("toggle", { name: "📚\uFE0F" });
+  expect(roleJobs()).toEqual(["role +community", "role -community", "role +custom", "role +pings"]);
+
+  world.jobs.length = 0;
+  react("add", { name: "👤" }, false);
+  react("toggle", { name: "🐧" });
+  react("elsewhere", { name: "👤" });
+  react("toggle", { name: "👤" }, true, { user_id: "app123" });
+  expect(world.jobs).toEqual([]);
+
+  // Unique: the other roles go, and so do the member's other reactions.
+  react("unique", { name: "👤" });
+  expect(roleJobs().sort()).toEqual(["role +community", "role -pings", "unreact +%F0%9F%93%9A", "unreact +blob%3A123"].sort());
 });
 
 it("ETA questions are removed and answered, at most every 3 minutes per channel", () => {
@@ -400,7 +435,7 @@ it("the gateway identifies, follows Discord's events, and stops on disallowed in
     await gateway.ensure();
     discord.send(JSON.stringify({ op: 10, d: { heartbeat_interval: 45000 } }));
     await until(() => sent.length);
-    expect(sent[0]).toEqual({ op: 2, d: { token: "bot-token", intents: 33287, properties: { os: "linux", browser: "anyps5-bot", device: "anyps5-bot" } } });
+    expect(sent[0]).toEqual({ op: 2, d: { token: "bot-token", intents: 34311, properties: { os: "linux", browser: "anyps5-bot", device: "anyps5-bot" } } });
 
     event(1, "READY", { session_id: "sess", resume_gateway_url: "wss://resume.discord.gg", guilds: [{ id: "g1" }] });
     event(2, "GUILD_CREATE", GUILD);

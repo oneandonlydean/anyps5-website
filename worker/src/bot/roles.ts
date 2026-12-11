@@ -1,4 +1,5 @@
 import { log, now, type Env } from "./env";
+import { reloadGateway } from "./settings";
 import {
   AUTOCOMPLETE_RESULT,
   Bot,
@@ -25,7 +26,8 @@ const COLOR = 0x5b9bff;
 const POWERS =
   P.ADMINISTRATOR | P.MANAGE_GUILD | P.MANAGE_ROLES | P.MANAGE_CHANNELS | P.BAN_MEMBERS | P.KICK_MEMBERS | P.MANAGE_MESSAGES | P.MODERATE_MEMBERS | P.MENTION_EVERYONE | P.MANAGE_WEBHOOKS;
 
-type Style = "buttons" | "menu";
+/** Reactions work like Carl-bot's: the gateway sees members react (events.ts) and gives the role. */
+type Style = "buttons" | "menu" | "reactions";
 type Mode = "toggle" | "unique" | "add";
 
 interface Panel {
@@ -53,6 +55,43 @@ const FOOTER: Record<Mode, string> = {
   unique: "You can have one of these roles at a time.",
   add: "Roles from this panel stay once you have them.",
 };
+const REACTION_FOOTER: Record<Mode, string> = {
+  toggle: "React to get a role; take your reaction off to drop it.",
+  unique: "React to get a role. You can have one of these at a time.",
+  add: "React to get a role. Roles from this panel stay once you have them.",
+};
+
+/** An emoji as a reaction's URL path segment: name:id for a server's own, the emoji itself otherwise. */
+export const reactionPath = (emoji: { id?: string | null; name?: string | null }) => encodeURIComponent(emoji.id ? `${emoji.name}:${emoji.id}` : (emoji.name ?? ""));
+
+/** The same emoji whichever way it arrives: a custom emoji's id, or the Unicode emoji without variation selectors. */
+export const emojiKey = (emoji: { id?: string | null; name?: string | null }) => emoji.id || (emoji.name ?? "").replace(/\uFE0F/g, "");
+
+/** A reaction panel as the gateway needs it: which role each emoji gives. */
+export interface ReactionPanel {
+  guild: string;
+  channel: string;
+  mode: Mode;
+  /** By emoji key (emojiKey): the role it gives, and the emoji as a reaction URL segment. */
+  roles: Record<string, { role: string; path: string }>;
+}
+
+/** Every reaction panel, by message id, for the gateway. */
+export async function reactionPanels(env: Env): Promise<Map<string, ReactionPanel>> {
+  const { results } = await env.DB.prepare(
+    `SELECT p.guild_id, p.channel_id, p.message_id, p.mode, r.role_id, r.emoji FROM role_panels p JOIN role_panel_roles r ON r.panel_id = p.id
+     WHERE p.style = 'reactions' AND p.message_id IS NOT NULL AND r.emoji IS NOT NULL`,
+  ).all<{ guild_id: string; channel_id: string; message_id: string; mode: Mode; role_id: string; emoji: string }>();
+  const out = new Map<string, ReactionPanel>();
+  for (const r of results) {
+    const emoji = parseEmoji(r.emoji);
+    if (!emoji) continue;
+    const panel = out.get(r.message_id) ?? { guild: r.guild_id, channel: r.channel_id, mode: r.mode, roles: {} };
+    panel.roles[emojiKey(emoji)] = { role: r.role_id, path: reactionPath(emoji) };
+    out.set(r.message_id, panel);
+  }
+  return out;
+}
 
 /** A typed emoji as Discord's component emoji: a custom one (<:name:id>) or a single Unicode emoji. */
 export function parseEmoji(input: string): { id?: string; name: string; animated?: boolean } | undefined {
@@ -68,9 +107,9 @@ function render(panel: Panel, roles: PanelRole[]): Record<string, unknown> {
     title: panel.title,
     description: [panel.description, lines.join("\n") || "_No roles yet. Add some with `/roles add`._"].filter(Boolean).join("\n\n").slice(0, 4096),
     color: COLOR,
-    footer: { text: FOOTER[panel.mode] },
+    footer: { text: (panel.style === "reactions" ? REACTION_FOOTER : FOOTER)[panel.mode] },
   };
-  if (!roles.length) return { embeds: [embed], components: [] };
+  if (!roles.length || panel.style === "reactions") return { embeds: [embed], components: [] };
   const emoji = (r: PanelRole) => (r.emoji ? parseEmoji(r.emoji) : undefined);
   if (panel.style === "menu") {
     return {
@@ -111,17 +150,32 @@ const getPanel = (env: Env, guild: string, id: number) => env.DB.prepare("SELECT
 const panelRoles = async (env: Env, id: number) =>
   (await env.DB.prepare("SELECT * FROM role_panel_roles WHERE panel_id = ? ORDER BY position").bind(id).all<PanelRole>()).results;
 
-/** Redraws a panel's message, posting it again if it was deleted. False if the bot can't post there. */
+/**
+ * Redraws a panel's message, posting it again if it was deleted. False if the bot can't post there. A reaction panel
+ * gets the bot's own reaction for each role, for members to click, and the gateway learns its emoji.
+ */
 async function refresh(bot: Bot, panel: Panel): Promise<boolean> {
-  const message = render(panel, await panelRoles(bot.env, panel.id));
-  if (panel.message_id) {
-    const status = await bot.status("discord panel edit", "PATCH", `/channels/${panel.channel_id}/messages/${panel.message_id}`, message);
-    if (status < 300) return true;
-    if (status !== 404) return false;
+  const roles = await panelRoles(bot.env, panel.id);
+  const message = render(panel, roles);
+  let id = panel.message_id;
+  if (id) {
+    const status = await bot.status("discord panel edit", "PATCH", `/channels/${panel.channel_id}/messages/${id}`, message);
+    if (status >= 300 && status !== 404) return false;
+    if (status === 404) id = null;
   }
-  const posted = await bot.post(panel.channel_id, message);
-  if ("status" in posted) return false;
-  await bot.env.DB.prepare("UPDATE role_panels SET message_id = ? WHERE id = ?").bind(posted.id, panel.id).run();
+  if (!id) {
+    const posted = await bot.post(panel.channel_id, message);
+    if ("status" in posted) return false;
+    id = posted.id;
+    await bot.env.DB.prepare("UPDATE role_panels SET message_id = ? WHERE id = ?").bind(id, panel.id).run();
+  }
+  if (panel.style === "reactions") {
+    for (const r of roles) {
+      const emoji = r.emoji ? parseEmoji(r.emoji) : undefined;
+      if (emoji) await bot.status("discord panel reaction", "PUT", `/channels/${panel.channel_id}/messages/${id}/reactions/${reactionPath(emoji)}/@me`);
+    }
+    await reloadGateway(bot.env);
+  }
   return true;
 }
 
@@ -198,6 +252,7 @@ export async function rolesCommand(env: Env, i: Interaction): Promise<Response> 
       env.DB.prepare("DELETE FROM role_panels WHERE id = ?").bind(panel.id),
     ]);
     if (panel.message_id) await bot.status("discord panel delete", "DELETE", `/channels/${panel.channel_id}/messages/${panel.message_id}`);
+    if (panel.style === "reactions") await reloadGateway(env);
     return privately(`Deleted the panel **${panel.title}**. Members keep the roles they took from it.`);
   }
 
@@ -216,11 +271,15 @@ export async function rolesCommand(env: Env, i: Interaction): Promise<Response> 
     if (!existing && current.length >= MAX_ROLES) return privately(`A panel holds up to ${MAX_ROLES} roles. Make another with \`/roles create\`.`);
     const emoji = text(options, "emoji");
     if (emoji && !parseEmoji(emoji)) return privately("That emoji isn't one I can use. Pick a single emoji, or one of this server's own.");
+    if (panel.style === "reactions" && !emoji && !existing?.emoji) return privately("A reaction panel needs an emoji for each role: members react with it.");
+    if (panel.style === "reactions" && emoji && current.some((r) => r.role_id !== role.id && r.emoji && emojiKey(parseEmoji(r.emoji)!) === emojiKey(parseEmoji(emoji)!))) {
+      return privately("Another role on this panel already uses that emoji.");
+    }
     await env.DB.prepare(
       `INSERT INTO role_panel_roles (panel_id, role_id, label, emoji, description, position) VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT(panel_id, role_id) DO UPDATE SET label = excluded.label, emoji = excluded.emoji, description = excluded.description`,
     )
-      .bind(panel.id, role.id, (text(options, "label") || role.name).slice(0, 80), emoji || null, text(options, "description").slice(0, 100) || null, current.length)
+      .bind(panel.id, role.id, (text(options, "label") || role.name).slice(0, 80), emoji || existing?.emoji || null, text(options, "description").slice(0, 100) || null, current.length)
       .run();
     if (!(await refresh(bot, panel))) return privately(CANNOT_POST);
     return privately(
@@ -231,6 +290,11 @@ export async function rolesCommand(env: Env, i: Interaction): Promise<Response> 
   if (name === "remove") {
     if (!current.some((r) => r.role_id === roleId)) return privately(`<@&${roleId}> isn't on **${panel.title}**.`);
     await env.DB.prepare("DELETE FROM role_panel_roles WHERE panel_id = ? AND role_id = ?").bind(panel.id, roleId).run();
+    const gone = current.find((r) => r.role_id === roleId)?.emoji;
+    const emoji = gone ? parseEmoji(gone) : undefined;
+    if (panel.style === "reactions" && emoji && panel.message_id) {
+      await bot.status("discord panel reaction", "DELETE", `/channels/${panel.channel_id}/messages/${panel.message_id}/reactions/${reactionPath(emoji)}`);
+    }
     await refresh(bot, panel);
     return privately(`Took <@&${roleId}> off **${panel.title}**. Members who have it keep it.`);
   }
@@ -260,7 +324,7 @@ export async function rolesSubmit(env: Env, i: Interaction): Promise<Response> {
     const panel = await env.DB.prepare(
       "INSERT INTO role_panels (guild_id, channel_id, title, description, style, mode, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *",
     )
-      .bind(guild, channel, title, description, style === "menu" ? "menu" : "buttons", ["unique", "add"].includes(mode) ? mode : "toggle", caller, now())
+      .bind(guild, channel, title, description, style === "menu" || style === "reactions" ? style : "buttons", ["unique", "add"].includes(mode) ? mode : "toggle", caller, now())
       .first<Panel>();
     if (!(await refresh(bot, panel!))) {
       await env.DB.prepare("DELETE FROM role_panels WHERE id = ?").bind(panel!.id).run();

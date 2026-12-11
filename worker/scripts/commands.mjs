@@ -324,7 +324,13 @@ export const COMMANDS = [
     description: "Panels where members pick their own roles",
     options: [
       subWith("create", "Post a new role panel", [
-        opt(T.string, "style", "Buttons, or a menu (defaults to buttons)", false, { choices: [{ name: "Buttons", value: "buttons" }, { name: "Menu", value: "menu" }] }),
+        opt(T.string, "style", "Buttons, a menu or reactions (defaults to buttons)", false, {
+          choices: [
+            { name: "Buttons", value: "buttons" },
+            { name: "Menu", value: "menu" },
+            { name: "Reactions", value: "reactions" },
+          ],
+        }),
         opt(T.string, "mode", "How picking works (defaults to toggle)", false, {
           choices: [
             { name: "Toggle: pick to get, pick again to drop", value: "toggle" },

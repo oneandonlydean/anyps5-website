@@ -5,6 +5,7 @@ import { guildState, handle, type CachedMessage, type GuildState, type Job, type
 import { allSettings, Bot, type Settings } from "./guild";
 import { serverRules } from "./settings";
 import { runJob } from "./jobs";
+import { reactionPanels, type ReactionPanel } from "./roles";
 
 /**
  * The bot's live connection to Discord's gateway, for what slash commands can't see: messages as they're sent (automod,
@@ -19,9 +20,9 @@ import { runJob } from "./jobs";
 
 const GATEWAY = "wss://gateway.discord.gg";
 const QUERY = "?v=10&encoding=json";
-// GUILDS, GUILD_MEMBERS, GUILD_MODERATION, GUILD_MESSAGES, MESSAGE_CONTENT. GUILD_MEMBERS and MESSAGE_CONTENT are
-// privileged: they must be switched on for the bot in the Developer Portal, or Discord closes with 4014.
-const INTENTS = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 9) | (1 << 15);
+// GUILDS, GUILD_MEMBERS, GUILD_MODERATION, GUILD_MESSAGES, GUILD_MESSAGE_REACTIONS, MESSAGE_CONTENT. GUILD_MEMBERS and
+// MESSAGE_CONTENT are privileged: they must be switched on for the bot in the Developer Portal, or Discord closes with 4014.
+const INTENTS = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 9) | (1 << 10) | (1 << 15);
 /** Close codes that a reconnect can't fix (bad token, disallowed intents). The bot waits an hour, or a deploy. */
 const FATAL = new Set([4004, 4010, 4011, 4012, 4013, 4014]);
 const FATAL_PAUSE_MS = 3600_000;
@@ -56,6 +57,7 @@ export class Gateway extends DurableObject<Env> implements World {
   /** Server state lives in memory, and a resume doesn't send it again: a fresh instance starts a new session. */
   private seenReady = false;
   private stickies = new Set<string>();
+  private reactions = new Map<string, ReactionPanel>();
   private rulesIndex: RulesIndex = NO_RULES;
   private rulesAt = 0;
   private eta?: string;
@@ -140,6 +142,11 @@ export class Gateway extends DurableObject<Env> implements World {
     this.config = await allSettings(this.env);
     const { results } = await this.env.DB.prepare("SELECT channel_id FROM stickies WHERE paused = 0").all<{ channel_id: string }>();
     this.stickies = new Set(results.map((r) => r.channel_id));
+    this.reactions = await reactionPanels(this.env);
+  }
+
+  reactionPanel(message: string): ReactionPanel | undefined {
+    return this.reactions.get(message);
   }
 
   status(): GatewayStatus {

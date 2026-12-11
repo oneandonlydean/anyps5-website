@@ -1,5 +1,6 @@
 import { scan, type Filter, type MessageFacts, type RulesIndex, type Verdict } from "./automod-rules";
 import { actionOf, P, permissionsOf, type Automod, type HoneypotAction, type Member, type Role, type Settings, type User } from "./guild";
+import { emojiKey, type ReactionPanel } from "./roles";
 import { renderWelcome } from "./settings";
 
 /**
@@ -12,7 +13,9 @@ import { renderWelcome } from "./settings";
 export type Job =
   | { kind: "post"; channel: string; message: Record<string, unknown>; /** Deleted again after this many seconds. */ expires?: number }
   | { kind: "delete"; channel: string; message: string; reason: string }
-  | { kind: "role"; guild: string; user: string; role: string; reason: string }
+  | { kind: "role"; guild: string; user: string; role: string; reason: string; remove?: boolean }
+  /** Takes a member's reaction off a message: a unique reaction panel's other choice. */
+  | { kind: "unreact"; channel: string; message: string; emoji: string; user: string }
   | {
       kind: "strike";
       guild: string;
@@ -93,6 +96,8 @@ export interface World {
   etaAnswer(): string | undefined;
   /** When each channel last got the ETA answer. */
   answered: Map<string, number>;
+  /** The reaction role panel posted as this message, if it is one. */
+  reactionPanel(message: string): ReactionPanel | undefined;
   /** Messages automod deleted, so the delete log can say so. */
   removedByAutomod: Map<string, string>;
   now(): number;
@@ -445,9 +450,41 @@ function onUpdate(world: World, d: Member & { guild_id: string; user: User }): v
   if (changes.length) memberLog(world, d.guild_id, `**<@${d.user.id}> was updated**\n${changes.join("\n")}`, COLORS.member, d.user);
 }
 
+interface ReactionEvent {
+  user_id: string;
+  message_id: string;
+  channel_id: string;
+  guild_id?: string;
+  emoji: { id?: string | null; name?: string | null };
+  member?: Member & { user?: User };
+}
+
+/** A reaction on a reaction role panel gives its role, and taking it off takes the role back (except add-only panels). */
+function onReaction(world: World, d: ReactionEvent, added: boolean): void {
+  if (!d.guild_id || d.user_id === world.botId || d.member?.user?.bot) return;
+  const panel = world.reactionPanel(d.message_id);
+  const choice = panel?.roles[emojiKey(d.emoji)];
+  if (!panel || !choice) return;
+  const base = { kind: "role" as const, guild: d.guild_id, user: d.user_id, reason: "Role panel" };
+  if (!added) {
+    if (panel.mode !== "add") world.enqueue({ ...base, role: choice.role, remove: true });
+    return;
+  }
+  world.enqueue({ ...base, role: choice.role });
+  if (panel.mode !== "unique") return;
+  for (const other of Object.values(panel.roles)) {
+    if (other.role === choice.role) continue;
+    if (d.member?.roles.includes(other.role)) world.enqueue({ ...base, role: other.role, remove: true });
+    world.enqueue({ kind: "unreact", channel: d.channel_id, message: d.message_id, emoji: other.path, user: d.user_id });
+  }
+}
+
 /** Handles one gateway event. */
 export function handle(world: World, type: string, d: any): void {
   switch (type) {
+    case "MESSAGE_REACTION_ADD":
+    case "MESSAGE_REACTION_REMOVE":
+      return onReaction(world, d, type === "MESSAGE_REACTION_ADD");
     case "MESSAGE_CREATE":
       buriesSticky(world, d);
       return onMessage(world, d);

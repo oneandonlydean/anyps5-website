@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import { expect, it } from "vitest";
 import type { Gateway } from "../src/bot/gateway";
 import { getSetting, setSetting } from "../src/bot/guild";
+import { reactionPanels } from "../src/bot/roles";
 import { interact, json, mockFetch } from "./helpers";
 
 const API = "https://discord.com/api/v10";
@@ -242,6 +243,35 @@ it("/automod honeypot posts a warning in the channel, then shows and turns off",
   expect((await interact(sub("automod", "show"))).data.content).toContain("Honeypot: <#trap> (softban)");
   expect((await interact(sub("automod", "honeypot", [o("action", "off")]))).data.content).toContain("no longer a honeypot");
   expect((await getSetting(env, "g1", "automod")).honeypot).toBeUndefined();
+});
+
+it("a reaction role panel: the bot reacts with each role's emoji, and the gateway learns them", async () => {
+  const calls = mockFetch({
+    [`POST ${API}/channels/c1/messages`]: () => json({ id: "rmsg" }),
+    [`PATCH ${API}/channels/c1/messages/rmsg`]: ok,
+    [`PUT ${API}/channels/c1/messages/rmsg/reactions/`]: ok,
+    [`DELETE ${API}/channels/c1/messages/rmsg/reactions/`]: ok,
+  });
+  const created = (await interact(form("roles:create:reactions:add:c1", { title: "Verify", description: "" }))).data.content;
+  const id = Number(created.match(/panel \*\*(\d+)\*\*/)![1]);
+  const add = (role: string, extra: unknown[] = []) => interact(sub("roles", "add", [o("panel", id, 4), o("role", role, 8), ...extra], panelRole(role)));
+  expect((await add("community")).data.content).toContain("needs an emoji for each role");
+  await add("community", [o("emoji", "👤")]);
+  expect((await add("pings", [o("emoji", "👤")])).data.content).toContain("already uses that emoji");
+  await add("pings", [o("emoji", "📚")]);
+
+  const panel = JSON.parse(calls.filter((c) => c.method === "PATCH").at(-1)!.body);
+  expect(panel.components).toEqual([]);
+  expect(panel.embeds[0].footer.text).toBe("React to get a role. Roles from this panel stay once you have them.");
+  expect(calls.filter((c) => c.method === "PUT").map((c) => decodeURIComponent(c.url.split("/reactions/")[1]!))).toContain("📚/@me");
+  const panels = await reactionPanels(env);
+  expect(panels.get("rmsg")).toMatchObject({ mode: "add", roles: { "👤": { role: "community" }, "📚": { role: "pings" } } });
+
+  // Renaming the role's button keeps its emoji; taking a role off clears its reactions.
+  await add("community", [o("label", "Join")]);
+  expect((await reactionPanels(env)).get("rmsg")!.roles["👤"]!.role).toBe("community");
+  await interact(sub("roles", "remove", [o("panel", id, 4), o("role", "pings", 8)]));
+  expect(calls.filter((c) => c.method === "DELETE").map((c) => decodeURIComponent(c.url.split("/reactions/")[1]!))).toEqual(["📚"]);
 });
 
 // Tags.
