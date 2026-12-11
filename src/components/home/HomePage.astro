@@ -132,7 +132,7 @@ const steps = t.home.steps.map((step, i) => ({ ...step, ...STEP_LINKS[i] }));
     </div>
   </section>
 
-  <section class="container status" aria-label={t.home.status}>
+  <section class="container status" aria-label={t.home.status} data-nosnippet>
     {
       progress && (
         <a class="stat card" href="/progress">
@@ -308,9 +308,9 @@ const steps = t.home.steps.map((step, i) => ({ ...step, ...STEP_LINKS[i] }));
         <p class="muted">{t.home.peopleText}</p>
       </div>
       <dl class="people-stats">
-        <div><dt>{t.home.contributors}</dt><dd data-count={contributorTotal}>{num(contributorTotal)}</dd></div>
-        <div><dt>{t.home.commits}</dt><dd data-count={commits}>{num(commits)}</dd></div>
-        <div><dt>{t.home.testers}</dt><dd data-count={testers.length}>{num(testers.length)}</dd></div>
+        <div data-nosnippet><dt>{t.home.contributors}</dt><dd data-count={contributorTotal}>{num(contributorTotal)}</dd></div>
+        <div data-nosnippet><dt>{t.home.commits}</dt><dd data-count={commits}>{num(commits)}</dd></div>
+        <div data-nosnippet><dt>{t.home.testers}</dt><dd data-count={testers.length}>{num(testers.length)}</dd></div>
       </dl>
     </div>
 

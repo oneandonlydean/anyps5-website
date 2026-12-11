@@ -33,6 +33,28 @@ const svg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box(
 </svg>`);
 
 await sharp(svg, { density: 384 }).resize(32, 32).png().toFile(out("favicon-32.png"));
+// Search engines want an icon whose side is a multiple of 48 (Google shows a plain globe without one), and look for
+// /favicon.ico when a page names none they can use.
+for (const size of [48, 96]) await sharp(svg, { density: 384 }).resize(size, size).png().toFile(out(`favicon-${size}.png`));
+const icoSizes = [16, 32, 48];
+const images = await Promise.all(icoSizes.map((size) => sharp(svg, { density: 384 }).resize(size, size).png().toBuffer()));
+// An .ico file: a header, one directory entry per image, then the images, which may be PNGs.
+const header = Buffer.alloc(6 + 16 * images.length);
+header.writeUInt16LE(0, 0);
+header.writeUInt16LE(1, 2);
+header.writeUInt16LE(images.length, 4);
+let offset = header.length;
+images.forEach((png, i) => {
+  const at = 6 + 16 * i;
+  header.writeUInt8(icoSizes[i]!, at);
+  header.writeUInt8(icoSizes[i]!, at + 1);
+  header.writeUInt16LE(1, at + 4);
+  header.writeUInt16LE(32, at + 6);
+  header.writeUInt32LE(png.length, at + 8);
+  header.writeUInt32LE(offset, at + 12);
+  offset += png.length;
+});
+await writeFile(out("favicon.ico"), Buffer.concat([header, ...images]));
 for (const size of [180, 192, 512]) {
   await sharp(svg, { density: 384 })
     .resize(size, size)

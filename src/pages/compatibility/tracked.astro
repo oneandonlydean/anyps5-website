@@ -43,21 +43,21 @@ const short = (stage: string) => STAGES.find((s) => s.name === stage)?.short ?? 
     {
       newest && (
         <dl class="stats">
-          <div>
+          <div data-nosnippet>
             <dt>In game on {newest.tag}</dt>
             <dd>
               {newest.ingame} <small>of {games.length}</small>
             </dd>
           </div>
           {previous && (
-            <div>
+            <div data-nosnippet>
               <dt>On {previous.tag}</dt>
               <dd>
                 {previous.ingame} <small>of {games.length}</small>
               </dd>
             </div>
           )}
-          <div>
+          <div data-nosnippet>
             <dt>Run on {newest.tag} so far</dt>
             <dd>
               {newest.tested} <small>of {games.length}</small>

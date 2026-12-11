@@ -6,6 +6,8 @@ export const websiteSchema = (site: URL, lang: string, description: string) => (
   "@type": "WebSite",
   "@id": new URL("/#website", site).href,
   name: "AnyPS5",
+  // Google takes the site's name from here (instead of showing the domain); this is the form it may use instead.
+  alternateName: ["AnyPS5.gg"],
   url: site.href,
   description,
   inLanguage: lang,
