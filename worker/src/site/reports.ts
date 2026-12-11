@@ -195,10 +195,14 @@ export async function acceptUpload(
     }
   }
 
+  // A run that showed frames needs the uploader to say how far it got; nothing is assumed for them.
   const reached = choices.reached || null;
-  const stated = reached ? (STATED[reached] ?? null) : null;
-  if (reached && !stated) return problem(400, "How far it got is one of menus, ingame or playable.");
-  if (stated && report.run.stage !== "presents") return problem(400, "This run didn't present any frames, so it can't have reached a menu or gameplay.");
+  if (reached && reached !== "presents" && !STATED[reached]) return problem(400, "How far it got is one of presents, menus, ingame or playable.");
+  if (reached && report.run.stage !== "presents") return problem(400, "This run didn't present any frames, so it can't have reached a menu or gameplay.");
+  if (!reached && report.run.stage === "presents") {
+    return json({ error: "Choose how far it got: Presents (frames on screen), Menus, Ingame or Playable.", needsReached: true }, 400);
+  }
+  const stated = reached && reached !== "presents" ? STATED[reached]! : null;
 
   const db = env.SITE_DB!;
   const today = await db.prepare("SELECT count(*) AS n FROM uploads WHERE github_id = ? AND created_at > ?").bind(account.github_id, nowSeconds() - 86400).first<number>("n");

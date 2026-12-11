@@ -96,7 +96,8 @@ export const COMMANDS = [
       { type: 11, name: "recipe", description: "Its run recipe (anyps5-recipe.json), optional", required: false },
       { type: 3, name: "game", description: "The title ID, like PPSA12345, if the report doesn't say", required: false, max_length: 9 },
       { type: 3, name: "name", description: "The game's name, if it isn't on the compatibility list yet", required: false, max_length: 120 },
-      choice("reached", "How far it got, if it showed frames", [
+      choice("reached", "How far it got; needed when the run showed frames", [
+        ["Presents: frames on screen, but no menu responds yet", "presents"],
         ["Menus: a menu or title screen responds to input", "menus"],
         ["Ingame: gameplay is reached", "ingame"],
         ["Playable: start to finish with minor issues", "playable"],

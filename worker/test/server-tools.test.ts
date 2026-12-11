@@ -275,7 +275,8 @@ it("a reaction role panel: the bot reacts with each role's emoji, and the gatewa
   await add("community", [o("label", "Join")]);
   expect((await reactionPanels(env)).get("rmsg")!.roles["👤"]!.role).toBe("community");
   await interact(sub("roles", "remove", [o("panel", id, 4), o("role", "pings", 8)]));
-  expect(calls.filter((c) => c.method === "DELETE").map((c) => decodeURIComponent(c.url.split("/reactions/")[1]!))).toEqual(["📚"]);
+  // Only the reaction removals: other background requests can land in the same list.
+  expect(calls.filter((c) => c.method === "DELETE" && c.url.includes("/reactions/")).map((c) => decodeURIComponent(c.url.split("/reactions/")[1]!))).toEqual(["📚"]);
 });
 
 // Tags.

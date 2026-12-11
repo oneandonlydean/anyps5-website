@@ -8,7 +8,7 @@ interface Props {
 }
 const { games } = Astro.props;
 /** The choices for how far a run got, past the frames the report records; each reads as its stage's description. */
-const REACHED: [string, StageName][] = [["", "Presents"], ["menus", "Menus"], ["ingame", "Ingame"], ["playable", "Playable"]];
+const REACHED: [string, StageName][] = [["presents", "Presents"], ["menus", "Menus"], ["ingame", "Ingame"], ["playable", "Playable"]];
 const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.meaning.replace(/\.$/, "");
 ---
 
@@ -76,7 +76,7 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
     <fieldset class="reached" data-reached hidden>
       <legend>How far did you get? The report can only tell up to frames on screen.</legend>
       {REACHED.map(([value, stage]) => (
-        <label><input type="radio" name="reached" value={value} checked={value === ""} /> {meaning(stage)}</label>
+        <label><input type="radio" name="reached" value={value} /> {meaning(stage)}</label>
       ))}
     </fieldset>
     <button type="button" class="button primary" data-send hidden>Upload report</button>
@@ -223,7 +223,8 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
     pick.hidden = titleId !== null;
     // Past frames on screen, only the person who played can say how far it got.
     reached.hidden = report.run?.stage !== "presents";
-    reached.querySelector<HTMLInputElement>('input[value=""]')!.checked = true;
+    // Nothing is chosen for them: the uploader says how far it got.
+    for (const option of reached.querySelectorAll<HTMLInputElement>("input")) option.checked = false;
     pickInput.value = pickNameInput.value = "";
     pickName.hidden = true;
     // Only a run that showed frames has frame times; one that did for a minute must send them.
@@ -346,6 +347,12 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
       result.replaceChildren(el("p", "Give the game's name too.", "bad"));
       return;
     }
+    if (!reached.hidden && !reachedValue()) {
+      send.disabled = false;
+      result.replaceChildren(el("p", "Choose how far it got.", "bad"));
+      reached.scrollIntoView({ block: "nearest" });
+      return;
+    }
     const query = new URLSearchParams();
     if (chosen) query.set("titleId", chosen);
     if (name) query.set("name", name);
@@ -391,6 +398,7 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
     if (data.needsName) pickName.hidden = false;
     if (data.needsGame) pick.hidden = false;
     if (data.needsBench) benchBox.hidden = false;
+    if (data.needsReached) reached.hidden = false;
     if (data.badRecipe) recipeBox.hidden = false;
     if (Array.isArray(data.issues)) {
       const list = document.createElement("ul");

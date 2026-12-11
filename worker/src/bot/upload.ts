@@ -130,6 +130,8 @@ function refused(body: Record<string, unknown>): string {
       ? "Run `/upload` again with the game's **name** as well."
       : body.needsBench
         ? "Run `/upload` again with the frame-time file as **bench**."
-        : "";
+        : body.needsReached
+          ? "Run `/upload` again with **reached** set to how far it got."
+          : "";
   return [`Not uploaded: ${String(body.error ?? "the report was refused.")}`, ...issues, hint].filter(Boolean).join("\n");
 }
