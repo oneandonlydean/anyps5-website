@@ -1,4 +1,5 @@
-import { benchRequired, benchStats, checkBench, freezeOf, MAX_BENCH_BYTES, readBench, type BenchStats, type Freeze } from "../../../src/lib/bench";
+import { benchRequired, benchStats, checkBench, freezeOf, MAX_BENCH_BYTES, readBench, unpack, type BenchStats, type Freeze } from "../../../src/lib/bench";
+import { checkPadInput, MAX_PAD_INPUT_BYTES, MAX_PAD_INPUT_STORED, MAX_PAD_INPUT_TEXT, padInputFileName, readPadInput, type PadInputKind, type PadInputSummary } from "../../../src/lib/pad-input";
 import { checkRecipe, MAX_RECIPE_BYTES, validateRecipe, type RunRecipe } from "../../../src/lib/recipe";
 import { checkReport, MAX_REPORT_BYTES, SITE_STAGE, validateRunReport, type RunReport, type UpstreamFacts } from "../../../src/lib/run-report";
 import type { Env } from "../bot/env";
@@ -51,8 +52,9 @@ const FORM_OVERHEAD = 16_384;
  * Takes a run report from a signed-in account: at most 64 KiB, valid against the run report schema, consistent, and
  * stored once per run. A report without a title ID needs `?titleId=` naming the game the uploader chose. The body is
  * the report as JSON, or a form with the report as `report`, its frame-time file (aps5-bench-….json.gz) as `bench` and
- * its run recipe (anyps5-recipe.json) as `recipe`. A run that presented frames for a minute needs the frame-time file,
- * and the site's frame rate comes from it; the recipe is optional and shows with the report.
+ * its run recipe (anyps5-recipe.json) as `recipe` and its controller input (a recording or pad script) as `input`. A run
+ * that presented frames for a minute needs the frame-time file, and the site's frame rate comes from it; the recipe and
+ * the input are optional and show with the report.
  */
 export async function upload(req: Request, env: Env, wait: (p: Promise<unknown>) => void): Promise<Response> {
   if (!sameOrigin(req)) return problem(403, "Cross-site request refused.");
@@ -60,7 +62,7 @@ export async function upload(req: Request, env: Env, wait: (p: Promise<unknown>)
   if (!account) return problem(401, "Sign in with GitHub to upload a report.");
   if (account.blocked) return problem(403, "This account can't upload reports.");
   const form = (req.headers.get("content-type") ?? "").toLowerCase().startsWith("multipart/form-data");
-  const limit = form ? MAX_REPORT_BYTES + MAX_BENCH_BYTES + MAX_RECIPE_BYTES + FORM_OVERHEAD : MAX_REPORT_BYTES;
+  const limit = form ? MAX_REPORT_BYTES + MAX_BENCH_BYTES + MAX_RECIPE_BYTES + MAX_PAD_INPUT_BYTES + FORM_OVERHEAD : MAX_REPORT_BYTES;
   const tooBig = () => problem(413, form ? "A run report is at most 64 KB, and its frame-time file at most 8 MB." : "A run report is at most 64 KB.");
   if (Number(req.headers.get("content-length") ?? 0) > limit) return tooBig();
   const body = await readLimited(req, limit);
@@ -69,6 +71,7 @@ export async function upload(req: Request, env: Env, wait: (p: Promise<unknown>)
   let bytes: Uint8Array = body;
   let benchBytes: Uint8Array | null = null;
   let recipeBytes: Uint8Array | null = null;
+  let inputBytes: Uint8Array | null = null;
   if (form) {
     let parts: FormData;
     try {
@@ -89,23 +92,26 @@ export async function upload(req: Request, env: Env, wait: (p: Promise<unknown>)
     if (benchBytes && benchBytes.length > MAX_BENCH_BYTES) return problem(413, "A frame-time file is at most 8 MB.");
     recipeBytes = await part("recipe");
     if (recipeBytes && recipeBytes.length > MAX_RECIPE_BYTES) return problem(413, "A run recipe is at most 32 KB.");
+    inputBytes = await part("input");
+    if (inputBytes && inputBytes.length > MAX_PAD_INPUT_BYTES) return problem(413, "A controller recording is at most 4 MB. Compress it with gzip if it's bigger.");
   }
   const params = new URL(req.url).searchParams;
   return acceptUpload(
     env,
     account,
-    { report: bytes, bench: benchBytes, recipe: recipeBytes },
+    { report: bytes, bench: benchBytes, recipe: recipeBytes, input: inputBytes },
     { titleId: params.get("titleId"), name: params.get("name"), reached: params.get("reached") },
     new URL(req.url).origin,
     wait,
   );
 }
 
-/** The files of one upload: the run report, and optionally its frame-time file and run recipe. */
+/** The files of one upload: the run report, and optionally its frame-time file, run recipe and controller input. */
 export interface UploadFiles {
   report: Uint8Array;
   bench: Uint8Array | null;
   recipe: Uint8Array | null;
+  input?: Uint8Array | null;
 }
 
 /** What the uploader says: the game, for a report without a title ID (and its name if it isn't listed), and how far it got. */
@@ -123,7 +129,7 @@ export interface UploadChoices {
 export async function acceptUpload(
   env: Env,
   account: Account,
-  { report: bytes, bench: benchBytes, recipe: recipeBytes }: UploadFiles,
+  { report: bytes, bench: benchBytes, recipe: recipeBytes, input: inputBytes }: UploadFiles,
   choices: UploadChoices,
   origin: string,
   wait: (p: Promise<unknown>) => void,
@@ -176,6 +182,14 @@ export async function acceptUpload(
     recipe = read.recipe;
   }
 
+  // The controller input, to press the same buttons again: optional, but when it's sent AnyPS5 must be able to play it.
+  let input: { summary: PadInputSummary; packed: Uint8Array } | null = null;
+  if (inputBytes?.length) {
+    const read = await readInput(inputBytes, report.run.seconds);
+    if ("error" in read) return json({ error: read.error, issues: read.issues, badInput: true }, read.status);
+    input = read;
+  }
+
   // A converted game without its metadata has no title ID; the uploader says which game it was.
   const chosen = choices.titleId?.trim().toUpperCase() || null;
   const titleId = report.game.titleId ?? chosen;
@@ -221,12 +235,23 @@ export async function acceptUpload(
   const status = flags.length && !confirmedBy ? "review" : "visible";
   let row: number | null;
   try {
-    row = await db
+    const insert = db
     .prepare(
       "INSERT INTO uploads (github_id, title_id, stage, commit_sha, report, digest, flags, status, created_at, run_id, title_chosen, title_name, stated_stage, bench, bench_digest, verified_by, verified_at, recipe) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
-    .bind(account.github_id, titleId, report.run.stage, report.anyps5.commit ?? "", stored, digest, JSON.stringify(flags), status, nowSeconds(), report.run.id, report.game.titleId ? 0 : 1, titleName, stated, bench ? JSON.stringify(bench.stats) : null, bench?.digest ?? null, confirmedBy, confirmedBy ? nowSeconds() : null, recipe ? JSON.stringify(recipe) : null)
-    .first<number>("id");
+    .bind(account.github_id, titleId, report.run.stage, report.anyps5.commit ?? "", stored, digest, JSON.stringify(flags), status, nowSeconds(), report.run.id, report.game.titleId ? 0 : 1, titleName, stated, bench ? JSON.stringify(bench.stats) : null, bench?.digest ?? null, confirmedBy, confirmedBy ? nowSeconds() : null, recipe ? JSON.stringify(recipe) : null);
+    // One transaction, so an upload is never stored without the input it was sent with.
+    const results = await db.batch<{ id: number }>([
+      insert,
+      ...(input
+        ? [
+            db
+              .prepare("INSERT INTO upload_inputs (upload_id, kind, summary, data) SELECT id, ?, ?, ? FROM uploads WHERE run_id = ?")
+              .bind(input.summary.kind, JSON.stringify(input.summary), input.packed, report.run.id),
+          ]
+        : []),
+    ]);
+    row = results[0]?.results[0]?.id ?? null;
   } catch (err) {
     // The same run or frame-time file sent twice at once: the second insert hits a unique index.
     if (String(err).includes("UNIQUE")) return problem(409, "This run was already uploaded.");
@@ -239,6 +264,47 @@ export async function acceptUpload(
       .run();
   if (status === "visible") wait(requestRebuild(env, "upload"));
   return json({ id: row, status, verified: confirmedBy !== null, flags, titleId, stage: stated ?? SITE_STAGE[report.run.stage], fps: bench?.stats.measured.fps ?? null }, 201);
+}
+
+/** Reads an uploaded input file (gzip or plain text) and packs it to store, or says what's wrong with it. */
+async function readInput(bytes: Uint8Array, runSeconds: number): Promise<{ summary: PadInputSummary; packed: Uint8Array } | { error: string; issues: string[]; status: 400 | 413 }> {
+  let text: string;
+  try {
+    const unpacked = await unpack(bytes, MAX_PAD_INPUT_TEXT);
+    if (!unpacked) return { error: "The controller input is over 16 MB once unpacked.", issues: [], status: 413 };
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(unpacked);
+  } catch {
+    return { error: "The controller input isn't text. Send the file APS5_PAD_RECORD wrote, or a pad script.", issues: [], status: 400 };
+  }
+  const read = readPadInput(text);
+  if (!read.summary) return { error: "AnyPS5 couldn't play this controller input back.", issues: read.issues, status: 400 };
+  const mismatch = checkPadInput(runSeconds, read.summary);
+  if (mismatch.length) return { error: "This controller recording isn't from this run.", issues: mismatch, status: 400 };
+  const packed = new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+  if (packed.length > MAX_PAD_INPUT_STORED) return { error: "The controller input is too big to keep, even compressed. Upload a shorter run.", issues: [], status: 413 };
+  return { summary: read.summary, packed };
+}
+
+/**
+ * The controller input of one visible upload, as the text file AnyPS5 reads: downloaded, never shown as a page.
+ */
+export async function reportInput(_req: Request, env: Env, id: number): Promise<Response> {
+  const row = await env
+    .SITE_DB!.prepare(
+      "SELECT i.kind, i.data FROM upload_inputs i JOIN uploads u ON u.id = i.upload_id JOIN accounts a ON a.github_id = u.github_id WHERE i.upload_id = ? AND u.status = 'visible' AND a.blocked = 0",
+    )
+    .bind(id)
+    .first<{ kind: PadInputKind; data: ArrayBuffer | number[] }>();
+  if (!row) return problem(404, "That report has no controller input.");
+  const data = row.data instanceof ArrayBuffer ? new Uint8Array(row.data) : Uint8Array.from(row.data);
+  return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("gzip")), {
+    headers: {
+      "content-type": "text/plain; charset=utf-8",
+      "content-disposition": `attachment; filename="${padInputFileName(id, row.kind)}"`,
+      "x-content-type-options": "nosniff",
+      "cache-control": "public, max-age=300",
+    },
+  });
 }
 
 /** The body, or null once it passes `limit` bytes; read as a stream, so an oversized upload is never held in full. */
@@ -406,9 +472,11 @@ export async function exportData(_req: Request, env: Env): Promise<Response> {
  */
 export async function reportDetail(_req: Request, env: Env, id: number): Promise<Response> {
   const row = await env
-    .SITE_DB!.prepare(`SELECT ${COLUMNS} FROM uploads u JOIN accounts a ON a.github_id = u.github_id WHERE u.id = ? AND u.status = 'visible' AND a.blocked = 0`)
+    .SITE_DB!.prepare(
+      `SELECT ${COLUMNS}, i.summary AS input FROM uploads u JOIN accounts a ON a.github_id = u.github_id LEFT JOIN upload_inputs i ON i.upload_id = u.id WHERE u.id = ? AND u.status = 'visible' AND a.blocked = 0`,
+    )
     .bind(id)
-    .first<Row>();
+    .first<Row & { input: string | null }>();
   if (!row) return problem(404, "No report with that number.");
   return json(
     {
@@ -420,6 +488,7 @@ export async function reportDetail(_req: Request, env: Env, id: number): Promise
       report: JSON.parse(row.report),
       bench: row.bench ? JSON.parse(row.bench) : null,
       recipe: row.recipe ? JSON.parse(row.recipe) : null,
+      input: row.input ? JSON.parse(row.input) : null,
     },
     200,
     { "cache-control": "public, max-age=300" },

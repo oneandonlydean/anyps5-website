@@ -55,7 +55,8 @@ const data = {
 
 <script>
   import { freezeOf, spanText, type BenchStats } from "../lib/bench";
-  import { runLines, type RunRecipe } from "../lib/recipe";
+  import { padInputFileName, padInputLine, REPLAY_VARIABLE, type PadInputSummary } from "../lib/pad-input";
+  import { commandLine, runLines, type RunRecipe } from "../lib/recipe";
   import type { RunReport } from "../lib/run-report";
   import type { Report } from "../lib/schema";
   import { stageSlug, type StageOrNone } from "../lib/stages";
@@ -80,6 +81,8 @@ const data = {
     bench: BenchStats | null;
     /** How the run was started, when the uploader sent its anyps5-recipe.json. */
     recipe?: RunRecipe | null;
+    /** Its controller input, when the uploader sent a recording or pad script; downloaded from /api/reports/<id>/input. */
+    input?: PadInputSummary | null;
   }
 
   const REPO = "https://github.com/boykopovar/AnyPS5";
@@ -419,8 +422,10 @@ const data = {
     }
 
     /** The command line and settings from the run recipe, as one shell snippet someone can copy to repeat the run. */
-    function recipeView(recipe: RunRecipe) {
+    function recipeView(recipe: RunRecipe, id: number, input: PadInputSummary | null | undefined) {
+      // With the run's controller input, downloaded beside it, the command presses the same buttons.
       const lines = runLines(recipe);
+      if (input) lines.splice(lines.length - 1, 0, `${REPLAY_VARIABLE[input.kind]}=${commandLine([padInputFileName(id, input.kind)])}`);
       const copy = el("button", { type: "button", className: "rd-button" }, "Copy");
       copy.addEventListener("click", () => {
         navigator.clipboard?.writeText(lines.join(" \\\n")).then(
@@ -437,6 +442,24 @@ const data = {
           ["Hidden", JSON.stringify(recipe).includes("[redacted]") ? "Values with a user name or path in them show as [redacted]." : null],
         ]),
         lines.length ? el("div", { className: "rd-actions" }, copy) : null,
+      );
+    }
+
+    /** The run's controller input: what it presses, and the file to play it back with. */
+    function inputView(id: number, input: PadInputSummary) {
+      const name = padInputFileName(id, input.kind);
+      return el(
+        "div",
+        {},
+        el("p", {}, padInputLine(input, (s) => seconds(s))),
+        el(
+          "p",
+          { className: "rd-faint" },
+          input.kind === "recording"
+            ? `Every change of the buttons, sticks and triggers the game read. Download it and start the game with ${REPLAY_VARIABLE.recording}=${name} to press the same, timed from the game's first read of the controller; a machine that loads faster or slower can be on another screen when a press comes.`
+            : `Timed presses the uploader wrote. Download it and start the game with ${REPLAY_VARIABLE.script}=${name}.`,
+        ),
+        el("div", { className: "rd-actions" }, el("a", { className: "rd-button", href: `/api/reports/${id}/input`, download: name }, "Download")),
       );
     }
 
@@ -515,7 +538,8 @@ const data = {
             ["Content ID", r.game.contentId ? el("span", { className: "mono" }, r.game.contentId) : null],
           ]),
         ),
-        detail.recipe ? section("How it was started", recipeView(detail.recipe)) : null,
+        detail.recipe ? section("How it was started", recipeView(detail.recipe, detail.id, detail.input)) : null,
+        detail.input ? section("Controller input", inputView(detail.id, detail.input)) : null,
         section(`Missing functions${r.coverage.missing ? ` · ${number.format(r.missing.functions.length + r.truncated.functions)}` : ""}`, missing(r)),
         section("Shaders", shaders(r)),
       );

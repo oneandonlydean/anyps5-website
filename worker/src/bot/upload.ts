@@ -1,4 +1,5 @@
 import { MAX_BENCH_BYTES } from "../../../src/lib/bench";
+import { MAX_PAD_INPUT_BYTES } from "../../../src/lib/pad-input";
 import { MAX_RECIPE_BYTES } from "../../../src/lib/recipe";
 import { MAX_REPORT_BYTES } from "../../../src/lib/run-report";
 import { acceptUpload } from "../site/reports";
@@ -29,6 +30,7 @@ const LIMITS = {
   report: [MAX_REPORT_BYTES, "A run report is at most 64 KB."],
   bench: [MAX_BENCH_BYTES, "A frame-time file is at most 8 MB."],
   recipe: [MAX_RECIPE_BYTES, "A run recipe is at most 32 KB."],
+  input: [MAX_PAD_INPUT_BYTES, "A controller recording is at most 4 MB. Compress it with gzip if it's bigger."],
 } as const;
 
 const NOT_LINKED = [
@@ -45,7 +47,7 @@ export function uploadCommand(env: Env, i: Interaction, wait: (p: Promise<unknow
   const options = i.data?.options ?? [];
   const attachments = (i.data?.resolved as { attachments?: Record<string, Attachment> } | undefined)?.attachments ?? {};
   const file = (name: keyof typeof LIMITS) => attachments[String(value(options, name) ?? "")];
-  const files = { report: file("report"), bench: file("bench"), recipe: file("recipe") };
+  const files = { report: file("report"), bench: file("bench"), recipe: file("recipe"), input: file("input") };
   if (!files.report) return privately("Attach your anyps5-report.json.");
   for (const [name, f] of Object.entries(files) as [keyof typeof LIMITS, Attachment | undefined][]) {
     if (f && f.size > LIMITS[name][0]) return privately(LIMITS[name][1]);
@@ -83,7 +85,8 @@ async function finish(
     const report = await read(files.report, MAX_REPORT_BYTES);
     const bench = await read(files.bench, MAX_BENCH_BYTES);
     const recipe = await read(files.recipe, MAX_RECIPE_BYTES);
-    if (report === "bad" || bench === "bad" || recipe === "bad" || !report) return void (await answer("Discord didn't hand over the files. Try again in a minute."));
+    const input = await read(files.input, MAX_PAD_INPUT_BYTES);
+    if (report === "bad" || bench === "bad" || recipe === "bad" || input === "bad" || !report) return void (await answer("Discord didn't hand over the files. Try again in a minute."));
 
     // The site's account for this GitHub user, made on their first upload if they've never signed in there.
     const db = env.SITE_DB!;
@@ -99,7 +102,7 @@ async function finish(
       blocked: number;
     }>();
 
-    const res = await acceptUpload(env, account!, { report, bench, recipe }, choices, baseUrl(env), wait);
+    const res = await acceptUpload(env, account!, { report, bench, recipe, input }, choices, baseUrl(env), wait);
     const body = await res.json<Record<string, unknown>>();
     await answer(res.ok ? accepted(env, body, linked.github_login, Boolean(choices.name)) : refused(body));
   } catch (err) {

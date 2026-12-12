@@ -19,7 +19,8 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
       When a game stops, AnyPS5 writes <code>anyps5-report.json</code> next to it: how far it got, what it was missing, and why it stopped. Drop it here and your
       result goes on the compatibility list. A run that showed frames for a minute or more also needs its frame-time file, so the site measures the frame rate
       itself: start the game with <code>APS5_TRACE_SUMMARY_EVERY=30 APS5_TRACE_BENCH=1</code> and AnyPS5 writes <code>aps5-bench-….json.gz</code> as well. Add
-      <code>anyps5-recipe.json</code> too, and your report shows how the run was started, so others can repeat it. A new stage counts once {CONFIRMATIONS_NEEDED} people have seen it, or one upload and a Discussions report agree.
+      <code>anyps5-recipe.json</code> too, and your report shows how the run was started, so others can repeat it; with a controller recording, they can press
+      the same buttons too. A new stage counts once {CONFIRMATIONS_NEEDED} people have seen it, or one upload and a Discussions report agree.
     </p>
   </div>
 
@@ -31,7 +32,7 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
     <input type="file" accept=".json,.gz,application/json,application/gzip" id="report-file" multiple data-file />
     <label for="report-file">
       <b>Choose anyps5-report.json</b>
-      <span class="muted">or drop it here, with its aps5-bench-….json.gz and anyps5-recipe.json</span>
+      <span class="muted">or drop it here, with its aps5-bench-….json.gz, anyps5-recipe.json and controller recording</span>
     </label>
     <div class="preview" data-preview hidden></div>
     <div class="bench" data-bench hidden>
@@ -62,6 +63,21 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
       <div class="preview" data-recipe-preview hidden></div>
       <button type="button" class="linkish" data-recipe-remove hidden>Leave it out</button>
     </div>
+    <div class="bench" data-input hidden>
+      <input type="file" accept=".txt,.gz,text/plain,application/gzip" id="input-file" data-input-file />
+      <label for="input-file">
+        <b data-input-label>Add the controller input (optional)</b>
+        <span class="muted">a recording from <code>APS5_PAD_RECORD</code>, or a pad script</span>
+      </label>
+      <p class="muted note">
+        Start the game with <code>APS5_PAD_RECORD=anyps5-pad.txt</code> and AnyPS5 writes every button, stick and trigger change the game read, whether it came from
+        your controller, the keyboard, a pad script or <code>APS5_PAD_INPUT_FILE</code>. Anyone can download it with your report and play it back with
+        <code>APS5_PAD_REPLAY</code>. The commands file of <code>APS5_PAD_INPUT_FILE</code> can't be played back on its own; record the run instead. It holds button
+        presses and times, nothing else.
+      </p>
+      <div class="preview" data-input-preview hidden></div>
+      <button type="button" class="linkish" data-input-remove hidden>Leave it out</button>
+    </div>
     <label class="pick" data-pick hidden>
       <span>This report doesn't say which game it was. Which game did you run? If it isn't on the list, type its title ID.</span>
       <input list="upload-games" placeholder="Game name or title ID" autocomplete="off" data-pick-input />
@@ -85,7 +101,8 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
 </section>
 
 <script>
-  import { benchRequired, benchStats, checkBench, freezeOf, MAX_BENCH_BYTES, readBench, spanText } from "../lib/bench";
+  import { benchRequired, benchStats, checkBench, freezeOf, MAX_BENCH_BYTES, readBench, spanText, unpack } from "../lib/bench";
+  import { checkPadInput, MAX_PAD_INPUT_BYTES, MAX_PAD_INPUT_TEXT, padInputLine, readPadInput } from "../lib/pad-input";
   import { checkRecipe, MAX_RECIPE_BYTES, runLines, validateRecipe } from "../lib/recipe";
 
   const root = document.querySelector<HTMLElement>("[data-upload]")!;
@@ -109,6 +126,11 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
   const recipeLabel = root.querySelector<HTMLElement>("[data-recipe-label]")!;
   const recipePreview = root.querySelector<HTMLElement>("[data-recipe-preview]")!;
   const recipeRemove = root.querySelector<HTMLButtonElement>("[data-recipe-remove]")!;
+  const inputBox = root.querySelector<HTMLElement>("[data-input]")!;
+  const inputInput = root.querySelector<HTMLInputElement>("[data-input-file]")!;
+  const inputLabel = root.querySelector<HTMLElement>("[data-input-label]")!;
+  const inputPreview = root.querySelector<HTMLElement>("[data-input-preview]")!;
+  const inputRemove = root.querySelector<HTMLButtonElement>("[data-input-remove]")!;
   const reachedValue = () => (reached.hidden ? "" : (reached.querySelector<HTMLInputElement>("input:checked")?.value ?? ""));
   // Every listed title ID, regional variants too: the list shows only each game's first.
   const listed = new Set<string>(JSON.parse(root.dataset.listed ?? "[]"));
@@ -126,6 +148,8 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
   let benchNeeded = false;
   // The run recipe as the site will keep it, once it has been read and fits the report.
   let recipe: string | null = null;
+  // The controller input file as chosen, once it has been read and AnyPS5 could play it.
+  let padInput: File | null = null;
 
   const el = (tag: string, text: string, className?: string) => {
     const node = document.createElement(tag);
@@ -173,7 +197,9 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
 
   // The frame-time file is named aps5-bench-….json.gz. The report and the recipe are both JSON, and are told apart by
   // the format they declare, so a renamed file still lands in the right place; anything else is taken as the report.
-  const isBench = (file: File) => /^aps5-bench-/i.test(file.name) || file.name.toLowerCase().endsWith(".gz");
+  // A controller recording or pad script is text: anyps5-pad….txt, or any .txt (gzipped or not).
+  const isInput = (file: File) => /^anyps5-pad/i.test(file.name) || /\.txt(\.gz)?$/i.test(file.name);
+  const isBench = (file: File) => !isInput(file) && (/^aps5-bench-/i.test(file.name) || file.name.toLowerCase().endsWith(".gz"));
   async function isRecipe(file: File) {
     if (/^anyps5-recipe/i.test(file.name)) return true;
     if (file.size > MAX_RECIPE_BYTES) return false;
@@ -185,25 +211,28 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
   }
   async function chooseFiles(files: File[]) {
     const frames = files.find(isBench);
-    const json = files.filter((f) => !isBench(f));
+    const pad = files.find(isInput);
+    const json = files.filter((f) => !isBench(f) && !isInput(f));
     const recipes = await Promise.all(json.map(isRecipe));
     const runRecipe = json.find((_, i) => recipes[i]);
     const report = json.find((_, i) => !recipes[i]);
     if (report) await choose(report);
-    if ((frames || runRecipe) && !body)
-      return result.replaceChildren(el("p", `Choose the run report first, then its ${frames ? "frame-time file" : "recipe"}.`, "bad"));
+    if ((frames || runRecipe || pad) && !body)
+      return result.replaceChildren(el("p", `Choose the run report first, then its ${frames ? "frame-time file" : runRecipe ? "recipe" : "controller input"}.`, "bad"));
     if (frames) await chooseBench(frames);
     if (runRecipe) await chooseRecipe(runRecipe);
+    if (pad) await chooseInput(pad);
   }
 
   // A quick look in the browser first, so an obviously wrong file is caught before it is sent.
   async function choose(file: File | undefined) {
     result.replaceChildren();
-    preview.hidden = send.hidden = reached.hidden = pick.hidden = pickName.hidden = benchBox.hidden = benchPreview.hidden = recipeBox.hidden = true;
+    preview.hidden = send.hidden = reached.hidden = pick.hidden = pickName.hidden = benchBox.hidden = benchPreview.hidden = recipeBox.hidden = inputBox.hidden = true;
     body = report = bench = null;
     benchInput.value = "";
     benchLabel.textContent = "Choose the frame-time file";
     clearRecipe();
+    clearInput();
     if (!file) return;
     if (file.size > MAX) return result.append(el("p", "That file is too big for a run report (64 KB at most).", "bad"));
     const text = await file.text();
@@ -230,7 +259,46 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
     // Only a run that showed frames has frame times; one that did for a minute must send them.
     benchNeeded = benchRequired(report);
     benchBox.hidden = report.run?.stage !== "presents";
-    preview.hidden = send.hidden = recipeBox.hidden = false;
+    preview.hidden = send.hidden = recipeBox.hidden = inputBox.hidden = false;
+  }
+
+  function clearInput() {
+    padInput = null;
+    inputInput.value = "";
+    inputLabel.textContent = "Add the controller input (optional)";
+    inputPreview.hidden = inputRemove.hidden = true;
+  }
+
+  /** Reads the controller input here as the site will, and shows what it presses. */
+  async function chooseInput(file: File | undefined) {
+    clearInput();
+    result.replaceChildren();
+    if (!file) return;
+    inputLabel.textContent = file.name;
+    inputRemove.hidden = false;
+    const bad = (text: string, issues: string[] = []) => {
+      inputPreview.replaceChildren(el("span", text, "bad"), ...issues.map((i) => el("span", i, "muted")));
+      inputPreview.hidden = false;
+    };
+    if (file.size > MAX_PAD_INPUT_BYTES) return bad("That file is too big (4 MB at most). Compress it with gzip first.");
+    let text: string;
+    try {
+      const bytes = await unpack(new Uint8Array(await file.arrayBuffer()), MAX_PAD_INPUT_TEXT);
+      if (!bytes) return bad("That file is over 16 MB once unpacked.");
+      text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    } catch {
+      return bad("That file isn't text. Choose the file APS5_PAD_RECORD wrote, or a pad script.");
+    }
+    const read = readPadInput(text);
+    if (!read.summary) return bad("AnyPS5 couldn't play this back.", read.issues);
+    const errors = typeof report?.run?.seconds === "number" ? checkPadInput(report.run.seconds, read.summary) : [];
+    if (errors.length) return bad("This recording isn't from this run.", errors);
+    inputPreview.replaceChildren(
+      el("b", padInputLine(read.summary, spanText)),
+      el("span", "Others can download it with your report and press the same buttons at the same times.", "muted"),
+    );
+    inputPreview.hidden = false;
+    padInput = file;
   }
 
   function clearRecipe() {
@@ -304,7 +372,7 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
     const freeze = freezeOf(m);
     benchPreview.replaceChildren(
       el("b", freeze ? `${freeze.typicalFps} fps while drawing, but one frame stayed on screen for ${spanText(freeze.seconds)}` : `${m.fps.toFixed(1)} fps measured over ${minutes}`),
-      ...(freeze ? [el("span", "The game froze, or sat on a screen that doesn't redraw. A controller recording lets others see where.", "muted")] : []),
+      ...(freeze ? [el("span", "The game froze, or sat on a screen that doesn't redraw. Add its controller recording below, so others can get to the same place.", "muted")] : []),
       el("span", `1% low ${m.low1.toFixed(1)} fps · ${m.stutters} stutter${m.stutters === 1 ? "" : "s"} · ${s.resolutions.join(", ")}`, "muted"),
       ...(s.includesWarmup ? [el("span", "Only the first interval, which includes shader compilation. A longer run measures better.", "muted")] : []),
       ...(s.comparable ? [] : [el("span", "Profiled or modified build: shown, but not compared with other runs.", "muted")]),
@@ -318,6 +386,8 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
   benchInput.addEventListener("change", () => chooseBench(benchInput.files?.[0]));
   recipeInput.addEventListener("change", () => chooseRecipe(recipeInput.files?.[0]));
   recipeRemove.addEventListener("click", clearRecipe);
+  inputInput.addEventListener("change", () => chooseInput(inputInput.files?.[0]));
+  inputRemove.addEventListener("click", clearInput);
   drop.addEventListener("dragover", (event) => {
     event.preventDefault();
     drop.classList.add("over");
@@ -365,6 +435,7 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
       form.set("report", new Blob([body], { type: "application/json" }), "anyps5-report.json");
       if (bench) form.set("bench", bench, bench.name);
       if (recipe) form.set("recipe", new Blob([recipe], { type: "application/json" }), "anyps5-recipe.json");
+      if (padInput) form.set("input", padInput, padInput.name);
       res = await fetch(`/api/reports${query.size ? `?${query}` : ""}`, { method: "POST", body: form });
     } catch {
       send.disabled = false;
@@ -390,7 +461,7 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
       link.href = `/compatibility?q=${encodeURIComponent(data.titleId)}`;
       if (typeof data.fps === "number") done.append(` Measured at ${data.fps.toFixed(1)} fps.`);
       result.append(done, link);
-      preview.hidden = send.hidden = pick.hidden = pickName.hidden = reached.hidden = benchBox.hidden = recipeBox.hidden = true;
+      preview.hidden = send.hidden = pick.hidden = pickName.hidden = reached.hidden = benchBox.hidden = recipeBox.hidden = inputBox.hidden = true;
       input.value = benchInput.value = "";
       clearRecipe();
       return;
@@ -402,6 +473,7 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
     if (data.needsBench) benchBox.hidden = false;
     if (data.needsReached) reached.hidden = false;
     if (data.badRecipe) recipeBox.hidden = false;
+    if (data.badInput) inputBox.hidden = false;
     if (Array.isArray(data.issues)) {
       const list = document.createElement("ul");
       for (const issue of data.issues) list.append(el("li", issue));

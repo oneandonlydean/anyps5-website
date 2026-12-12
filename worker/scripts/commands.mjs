@@ -94,6 +94,7 @@ export const COMMANDS = [
       { type: 11, name: "report", description: "The anyps5-report.json AnyPS5 wrote", required: true },
       { type: 11, name: "bench", description: "Its frame-time file (aps5-bench-….json.gz), needed when the run showed frames", required: false },
       { type: 11, name: "recipe", description: "Its run recipe (anyps5-recipe.json), optional", required: false },
+      { type: 11, name: "input", description: "Its controller recording (from APS5_PAD_RECORD) or pad script, optional", required: false },
       { type: 3, name: "game", description: "The title ID, like PPSA12345, if the report doesn't say", required: false, max_length: 9 },
       { type: 3, name: "name", description: "The game's name, if it isn't on the compatibility list yet", required: false, max_length: 120 },
       choice("reached", "How far it got; needed when the run showed frames", [

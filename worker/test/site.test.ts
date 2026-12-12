@@ -112,6 +112,46 @@ it("holds flagged reports for review and keeps them out of the export", async ()
   expect(exported.uploads).toHaveLength(0);
 });
 
+it("keeps the controller input sent with a report, and serves it to download", async () => {
+  const tester = await signIn("tester", 42);
+  const send = (input: string | Uint8Array<ArrayBuffer>, name = "anyps5-pad.txt") => {
+    const form = new FormData();
+    form.set("report", new Blob([JSON.stringify(fresh())], { type: "application/json" }), "anyps5-report.json");
+    form.set("input", new Blob([input]), name);
+    return call("/api/reports", { method: "POST", body: form, cookie: tester });
+  };
+  const recording = "APS5_PAD_RECORDING 1\n0 0 128 128 128 128 0 0\n1500 4000 128 128 128 128 0 0\n2000 0 128 128 128 128 0 0\n";
+
+  // Something AnyPS5 couldn't play, or a recording longer than the run, isn't taken, and neither is the report with it.
+  const unreadable = await send("1000 jump\n");
+  expect(unreadable.status).toBe(400);
+  expect(await unreadable.json()).toMatchObject({ error: "AnyPS5 couldn't play this controller input back.", badInput: true, issues: [expect.stringContaining('unknown button "jump"')] });
+  const long = await send("APS5_PAD_RECORDING 1\n0 0 128 128 128 128 0 0\n90000000 4000 128 128 128 128 0 0\n");
+  expect(await long.json()).toMatchObject({ error: "This controller recording isn't from this run.", badInput: true });
+  expect((await send(new Uint8Array([0xff, 0xfe, 0x00]))).status).toBe(400);
+  expect(((await (await call("/api/export")).json()) as { uploads: unknown[] }).uploads).toHaveLength(0);
+
+  // Sent gzipped, kept, described with the report and given back as the text AnyPS5 reads.
+  const gzipped = new Uint8Array(await new Response(new Blob([recording]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+  const ok = await send(gzipped, "anyps5-pad.txt.gz");
+  expect(ok.status).toBe(201);
+  const { id } = await ok.json<{ id: number }>();
+  const detail = await (await call(`/api/reports/${id}`)).json<{ input: unknown }>();
+  expect(detail.input).toEqual({ kind: "recording", seconds: 2, events: 3, buttons: ["cross"], analog: false });
+  const file = await call(`/api/reports/${id}/input`);
+  expect(file.status).toBe(200);
+  expect(file.headers.get("content-disposition")).toBe(`attachment; filename="anyps5-pad-u${id}.txt"`);
+  expect(file.headers.get("x-content-type-options")).toBe("nosniff");
+  expect(await file.text()).toBe(recording);
+
+  // A report without input has none, and a hidden report's input goes with it.
+  const plain = await (await post("/api/reports", fresh(), tester)).json<{ id: number }>();
+  expect((await (await call(`/api/reports/${plain.id}`)).json<{ input: unknown }>()).input).toBeNull();
+  expect((await call(`/api/reports/${plain.id}/input`)).status).toBe(404);
+  await post("/api/mod/action", { action: "hide", kind: "upload", target: String(id) }, await signIn("MOD1", 7));
+  expect((await call(`/api/reports/${id}/input`)).status).toBe(404);
+});
+
 it("serves a visible upload's whole report by id, and nothing that is flagged, hidden or blocked", async () => {
   const tester = await signIn("tester", 42);
   const mod = await signIn("MOD1", 7);

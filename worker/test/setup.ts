@@ -9,7 +9,7 @@ beforeEach(async () => {
   await env.DB.prepare("INSERT INTO guild_settings (guild_id, key, value, updated_at) VALUES ('g0', 'announce', ?, 0)").bind(JSON.stringify({ merges: "1" })).run();
   await applyD1Migrations(env.SITE_DB!, env.TEST_SITE_MIGRATIONS);
   await env.SITE_DB!.batch(
-    ["accounts", "sessions", "login_state", "uploads", "hidden", "moderation_log", "site_kv"].map((t) => env.SITE_DB!.prepare(`DELETE FROM ${t}`)),
+    ["upload_inputs", "accounts", "sessions", "login_state", "uploads", "hidden", "moderation_log", "site_kv"].map((t) => env.SITE_DB!.prepare(`DELETE FROM ${t}`)),
   );
 });
 

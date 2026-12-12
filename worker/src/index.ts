@@ -19,7 +19,7 @@ import { finishSignIn, me, signOut, startSignIn } from "./site/auth";
 import { problem } from "./site/http";
 import { act, queue } from "./site/moderation";
 import { siteCron } from "./site/rebuild";
-import { exportData, reportDetail, upload } from "./site/reports";
+import { exportData, reportDetail, reportInput, upload } from "./site/reports";
 import { schema } from "./site/schema";
 
 const UPSTREAM = "https://boykopovar.github.io/AnyPS5";
@@ -75,6 +75,9 @@ export default {
     // One upload's report: /api/reports/123.
     const detail = request.method === "GET" && env.SITE_DB ? url.pathname.match(/^\/api\/reports\/([1-9][0-9]{0,9})$/) : null;
     if (detail) return reportDetail(request, env, Number(detail[1])).catch((err) => (log("site_route_failed", { path: url.pathname, error: String(err) }), problem(500, "Something went wrong. Try again.")));
+    // Its controller input, to download: /api/reports/123/input.
+    const input = request.method === "GET" && env.SITE_DB ? url.pathname.match(/^\/api\/reports\/([1-9][0-9]{0,9})\/input$/) : null;
+    if (input) return reportInput(request, env, Number(input[1])).catch((err) => (log("site_route_failed", { path: url.pathname, error: String(err) }), problem(500, "Something went wrong. Try again.")));
 
     const site = SITE_ROUTES[`${request.method} ${url.pathname}`];
     if (site && env.SITE_DB) {
