@@ -1,4 +1,4 @@
-import { MAX_BENCH_BYTES } from "../../../src/lib/bench";
+import { BENCH_REQUIRED_AFTER_SECONDS, MAX_BENCH_BYTES } from "../../../src/lib/bench";
 import { MAX_PAD_INPUT_BYTES } from "../../../src/lib/pad-input";
 import { MAX_RECIPE_BYTES } from "../../../src/lib/recipe";
 import { MAX_REPORT_BYTES } from "../../../src/lib/run-report";
@@ -77,6 +77,17 @@ export function uploadCommand(env: Env, i: Interaction, wait: (p: Promise<unknow
   return Response.json({ type: DEFERRED, data: { flags: EPHEMERAL } });
 }
 
+/** Where AnyPS5 leaves each file, at the top of the dialog (upstream docs/user/run-report.md and docs/dev/ENVIRONMENT.md). */
+export const WHERE_THE_FILES_ARE = [
+  "**Where to find the files**",
+  "When the game closes, AnyPS5 writes these next to the game's executable:",
+  "- `anyps5-report.json`: the report, always needed",
+  "- `anyps5-recipe.json`: how the game was started",
+  "- `anyps5-pad.txt`: your button presses (builds from 12 Dec 2026 on)",
+  `For the frame rate, start the game with \`APS5_TRACE_SUMMARY_EVERY=30 APS5_TRACE_BENCH=1\`, and it also writes \`aps5-bench-….json.gz\` in the folder you started it from. A run that showed frames for ${BENCH_REQUIRED_AFTER_SECONDS / 60} minute or more needs it.`,
+  "No report? A crash or a killed game writes none. Otherwise look in `reports` in the AnyPS5 data folder: `%LOCALAPPDATA%\\AnyPS5` on Windows, `~/.local/share/AnyPS5` on Linux. [More help](https://anyps5.gg/report#upload)",
+].join("\n");
+
 function uploadForm(): Response {
   return Response.json({
     type: MODAL,
@@ -84,10 +95,11 @@ function uploadForm(): Response {
       custom_id: UPLOAD_FORM,
       title: "Upload a run report",
       components: [
+        { type: 10, content: WHERE_THE_FILES_ARE },
         {
           type: 18,
           label: "Files",
-          description: "anyps5-report.json, plus its frame-time file, recipe and controller recording if you have them",
+          description: "anyps5-report.json, plus any of the others from the same run",
           component: { type: 19, custom_id: "files", min_values: 1, max_values: 4, required: true, file_types: [".json", ".gz", ".txt"] },
         },
         {

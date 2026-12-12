@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { expect, it } from "vitest";
 import sample from "../../tests/fixtures/run-reports/stop-unsupported-shader.json";
 import noTitle from "../../tests/fixtures/run-reports/missing-metadata-gpu.json";
-import { kindOf, UPLOAD_FORM, uploadCommand, uploadSubmit } from "../src/bot/upload";
+import { kindOf, UPLOAD_FORM, uploadCommand, uploadSubmit, WHERE_THE_FILES_ARE } from "../src/bot/upload";
 import { addUser, mockFetch } from "./helpers";
 
 const API = "https://discord.com/api/v10";
@@ -99,6 +99,7 @@ async function submit(user: string, files: { filename: string; body: unknown }[]
       data: {
         custom_id: UPLOAD_FORM,
         components: [
+          { type: 10, id: 1 },
           label({ type: 19, custom_id: "files", values: files.map((_, n) => `f${n}`) }),
           label({ type: 3, custom_id: "reached", values: [fields.reached ?? "none"] }),
           label({ type: 4, custom_id: "game", value: fields.game ?? "" }),
@@ -117,19 +118,26 @@ async function submit(user: string, files: { filename: string; body: unknown }[]
 
 it("/upload with no files opens a dialog: one box for the files, how far it got, and the game", async () => {
   const res = uploadCommand(env, { type: 2, token: "tok", guild_id: "g1", member: { user: { id: "u", username: "u" }, roles: [] }, data: { name: "upload", options: [] } }, () => {});
-  const form = await res.json<{ type: number; data: { custom_id: string; components: { label: string; component: { type: number; custom_id: string; max_values?: number; required?: boolean; options?: { value: string }[] } }[] } }>();
+  type Field = { label: string; component: { type: number; custom_id: string; max_values?: number; required?: boolean; options?: { value: string }[] } };
+  const form = await res.json<{ type: number; data: { custom_id: string; components: [{ type: number; content: string }, ...Field[]] } }>();
   expect(form.type).toBe(9);
   expect(form.data.custom_id).toBe(UPLOAD_FORM);
-  expect(form.data.components.map((c) => [c.label, c.component.type, c.component.custom_id])).toEqual([
+  // It opens with where each file is, within Discord's 4,000 characters of text and 5 components a dialog can hold.
+  const [help, ...fields] = form.data.components;
+  expect(help).toEqual({ type: 10, content: WHERE_THE_FILES_ARE });
+  for (const name of ["anyps5-report.json", "anyps5-recipe.json", "anyps5-pad.txt", "aps5-bench-", "APS5_TRACE_BENCH=1"]) expect(help.content).toContain(name);
+  expect(help.content.length).toBeLessThan(4000);
+  expect(form.data.components.length).toBeLessThanOrEqual(5);
+  expect(fields.map((c) => [c.label, c.component.type, c.component.custom_id])).toEqual([
     ["Files", 19, "files"],
     ["How far it got", 3, "reached"],
     ["Title ID", 4, "game"],
     ["Game name", 4, "name"],
   ]);
-  expect(form.data.components[0]!.component.max_values).toBe(4);
+  expect(fields[0]!.component.max_values).toBe(4);
   // Nothing is assumed about how far it got: the choice is required, "No frames" included.
-  expect(form.data.components[1]!.component).toMatchObject({ required: true });
-  expect(form.data.components[1]!.component.options!.map((o) => o.value)).toEqual(["none", "presents", "menus", "ingame", "playable"]);
+  expect(fields[1]!.component).toMatchObject({ required: true });
+  expect(fields[1]!.component.options!.map((o) => o.value)).toEqual(["none", "presents", "menus", "ingame", "playable"]);
 });
 
 it("the /upload dialog sorts its files, whatever they're called, and uploads them", async () => {

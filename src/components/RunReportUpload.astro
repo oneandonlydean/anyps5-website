@@ -16,12 +16,30 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
   <div class="intro">
     <h2>Upload a run report</h2>
     <p class="muted">
-      When a game stops, AnyPS5 writes <code>anyps5-report.json</code> next to it: how far it got, what it was missing, and why it stopped. Drop it here and your
-      result goes on the compatibility list. A run that showed frames for a minute or more also needs its frame-time file, so the site measures the frame rate
-      itself: start the game with <code>APS5_TRACE_SUMMARY_EVERY=30 APS5_TRACE_BENCH=1</code> and AnyPS5 writes <code>aps5-bench-….json.gz</code> as well. Add
-      <code>anyps5-recipe.json</code> too, and your report shows how the run was started, so others can repeat it; with a controller recording, they can press
-      the same buttons too. A new stage counts once {CONFIRMATIONS_NEEDED} people have seen it, or one upload and a Discussions report agree.
+      When a game stops, AnyPS5 writes <code>anyps5-report.json</code>: how far it got, what it was missing, and why it stopped. Drop it here and your result
+      goes on the compatibility list. A new stage counts once {CONFIRMATIONS_NEEDED} people have seen it, or one upload and a Discussions report agree.
     </p>
+    <h3>Where to find the files</h3>
+    <ul class="muted files">
+      <li>
+        <b>Next to the game's executable</b>, when the game closes:
+        <ul>
+          <li><code>anyps5-report.json</code>, the report. Always needed.</li>
+          <li><code>anyps5-recipe.json</code>, how the game was started, so others can repeat the run.</li>
+          <li><code>anyps5-pad.txt</code>, every button press, so others can play the run back. Builds from 12 December 2026 on write it.</li>
+        </ul>
+      </li>
+      <li>
+        <b>In the folder you started the game from</b>: <code>aps5-bench-….json.gz</code>, the frame times, so the site measures the frame rate itself. Start the
+        game with <code>APS5_TRACE_SUMMARY_EVERY=30 APS5_TRACE_BENCH=1</code> to get it (or set <code>APS5_TRACE_DIR</code> to choose the folder). A run that showed
+        frames for a minute or more needs it.
+      </li>
+      <li>
+        <b>No report?</b> A crash or a killed game writes none. If AnyPS5 couldn't write next to the game, the files are in <code>reports/&lt;run id&gt;</code> in
+        its data folder: <code>%LOCALAPPDATA%\AnyPS5</code> on Windows, <code>~/.local/share/AnyPS5</code> on Linux,
+        <code>~/Library/Application Support/AnyPS5</code> on macOS.
+      </li>
+    </ul>
   </div>
 
   <div class="account" data-account>
@@ -29,10 +47,10 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
   </div>
 
   <div class="drop" data-drop hidden>
-    <input type="file" accept=".json,.gz,application/json,application/gzip" id="report-file" multiple data-file />
+    <input type="file" accept=".json,.gz,.txt,application/json,application/gzip,text/plain" id="report-file" multiple data-file />
     <label for="report-file">
       <b>Choose anyps5-report.json</b>
-      <span class="muted">or drop it here, with its aps5-bench-….json.gz, anyps5-recipe.json and controller recording</span>
+      <span class="muted">or drop it here, with its aps5-bench-….json.gz, anyps5-recipe.json and anyps5-pad.txt</span>
     </label>
     <div class="preview" data-preview hidden></div>
     <div class="bench" data-bench hidden>
@@ -67,13 +85,14 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
       <input type="file" accept=".txt,.gz,text/plain,application/gzip" id="input-file" data-input-file />
       <label for="input-file">
         <b data-input-label>Add the controller input (optional)</b>
-        <span class="muted">a recording from <code>APS5_PAD_RECORD</code>, or a pad script</span>
+        <span class="muted">anyps5-pad.txt from the same run, or a pad script</span>
       </label>
       <p class="muted note">
-        Start the game with <code>APS5_PAD_RECORD=anyps5-pad.txt</code> and AnyPS5 writes every button, stick and trigger change the game read, whether it came from
-        your controller, the keyboard, a pad script or <code>APS5_PAD_INPUT_FILE</code>. Anyone can download it with your report and play it back with
-        <code>APS5_PAD_REPLAY</code>. The commands file of <code>APS5_PAD_INPUT_FILE</code> can't be played back on its own; record the run instead. It holds button
-        presses and times, nothing else.
+        AnyPS5 writes <code>anyps5-pad.txt</code> next to the report: every button, stick and trigger change the game read, whether it came from your controller,
+        the keyboard, a pad script or <code>APS5_PAD_INPUT_FILE</code>. On builds before 12 December 2026, start the game with
+        <code>APS5_PAD_RECORD=anyps5-pad.txt</code> to get it. Anyone can download it with your report and play it back with <code>APS5_PAD_REPLAY</code>. The
+        commands file of <code>APS5_PAD_INPUT_FILE</code> can't be played back on its own; send the recording instead. It holds button presses and times, nothing
+        else.
       </p>
       <div class="preview" data-input-preview hidden></div>
       <button type="button" class="linkish" data-input-remove hidden>Leave it out</button>
@@ -501,6 +520,26 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
   .intro p {
     margin: 0;
     font-size: 0.92rem;
+  }
+  .intro h3 {
+    margin: 14px 0 6px;
+    font-size: 0.95rem;
+  }
+  .files {
+    margin: 0;
+    padding-left: 1.2em;
+    font-size: 0.88rem;
+    line-height: 1.55;
+  }
+  .files li + li {
+    margin-top: 6px;
+  }
+  .files ul {
+    margin: 2px 0 0;
+    padding-left: 1.2em;
+  }
+  .files li li + li {
+    margin-top: 0;
   }
   .soon {
     margin-top: 8px !important;
