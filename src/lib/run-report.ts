@@ -4,8 +4,8 @@ import type { StageOrNone } from "./stages";
 
 /**
  * The run report the AnyPS5 runtime writes after each run (anyps5-report.json). The schema is upstream's, copied
- * unchanged from docs/run-report.schema.json (version 1, as of commit 449a777d on main, which added the optional
- * run.frameMs, shaders.compileMs and shaders.slowCompiles without changing the version), so the
+ * unchanged from docs/run-report.schema.json (version 1, as of commit aaa2a540 on main, which added the optional
+ * missing.functions[].callers without changing the version), so the
  * Worker and the build accept exactly what the runtime writes. Every object in it is closed: a new field needs a new
  * copy of the schema. The validator is one that runs in Cloudflare Workers, where code generation isn't allowed.
  */
@@ -45,7 +45,8 @@ export interface RunReport {
   };
   coverage: { milestones: boolean; missing: boolean; shaders: boolean; unsupported: boolean; imageFormats: boolean; descriptors: boolean };
   truncated: { functions: number; unsupported: number; imageFormats: number; descriptors: number };
-  missing: { functions: { library: Text; name: string; calls: number }[] };
+  /** `callers`: up to 8 guest call sites (`<module>+0x<offset>`), added after v1 shipped. */
+  missing: { functions: { library: Text; name: string; calls: number; callers?: string[] }[] };
   shaders: {
     compiled: number;
     failed: number;

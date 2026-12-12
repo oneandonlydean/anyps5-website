@@ -50,6 +50,14 @@ describe("validateRunReport", () => {
     report.run.frameMs = { p50: 16.7 };
     expect(validateRunReport(report).issues.join(" ")).toContain("run/frameMs");
   });
+
+  it("accepts the guest call sites of missing functions, which builds since aaa2a540 write", () => {
+    const report = load("stop-missing-function.json");
+    report.missing.functions[0].callers = ["eboot.bin+0x1a2b", "libSceNpManager.prx+0x40"];
+    expect(validateRunReport(report).issues).toEqual([]);
+    report.missing.functions[0].callers = ["somewhere"];
+    expect(validateRunReport(report).issues.join(" ")).toContain("missing/functions/0/callers");
+  });
 });
 
 describe("checkReport", () => {
