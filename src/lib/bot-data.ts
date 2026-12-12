@@ -13,6 +13,7 @@ import { stageRank, type StageOrNone } from "./stages";
 import { CATEGORY, getUpdates } from "./updates";
 import { getCompatHistory, getCoverage, getLibraryHistory, getProgress, getRelease } from "./upstream";
 import { hostArt } from "./art";
+import type { RunCard, RunFact } from "./og";
 
 /**
  * Everything the Discord bot answers commands from, in one file it reads from the site's own assets: games, library and
@@ -133,14 +134,44 @@ function latestRun(game: BotGame, builds: BuildData, first: string | undefined) 
 /** How long the run behind a stage change is kept for the announcements, which post within minutes. */
 const ANNOUNCED_RUNS_DAYS = 14;
 
+/** Where a stage change's picture is served: /bot/cards/runs/stage-astro-bot-ingame.jpg. */
+export const runCardPath = (id: string) => `/bot/cards/runs/${id.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}.jpg`;
+
+const OS_NAME: Record<string, string> = { linux: "Linux", windows: "Windows", macos: "macOS" };
+const ENDED: Record<string, string> = {
+  "guest-exit": "The game exited",
+  "quit-requested": "Ran until closed",
+  "runtime-stop": "AnyPS5 stopped it",
+  crash: "It crashed",
+  "unclean-unknown": "Ended uncleanly",
+};
+
+type AnnouncedRun = ReturnType<typeof uploadRun> | ReturnType<typeof reportRun>;
+
+/** The figures a run card shows, from the run: system, build, frame rate, and how it ended or what was missing. */
+function runFacts(run: AnnouncedRun): RunFact[] {
+  const facts: RunFact[] = [];
+  const gpu = run.gpu?.replace(/\((?:R|TM)\)/gi, "").replace(/\s+/g, " ").trim();
+  const system = [run.os && (OS_NAME[run.os.toLowerCase()] ?? run.os), gpu].filter(Boolean).join(" · ");
+  if (system) facts.push({ label: "System", value: system });
+  if (run.build) facts.push({ label: "Build", value: [run.build, run.version && `game ${run.version}`].filter(Boolean).join(" · ") });
+  if (run.perf) facts.push({ label: "Performance", value: `${run.perf.fps.toFixed(1)}\u00a0fps average · ${run.perf.low1}\u00a0fps 1%\u00a0low` });
+  const missing = run.missing ? run.missing.names.length + run.missing.more : 0;
+  if (missing) facts.push({ label: "Result", value: `${missing} missing function${missing === 1 ? "" : "s"}` });
+  else if (run.stop) facts.push({ label: "Result", value: (run.stop.kind === "none" && ENDED[run.stop.reason]) || ENDED[run.stop.reason] || "Stopped" });
+  return facts;
+}
+
 /**
  * The run behind each recent stage change and "reported lower" entry in the games feed, by entry id, so the bot's
  * announcement can show it: the report that set the stage, or the upload that confirmed it, or the first result on
- * the lower release. A stage a maintainer set has no run.
+ * the lower release. A stage a maintainer set has no run. Each entry also gets a picture (see runCards).
  */
-function announcedRuns(games: BotGame[], updates: Awaited<ReturnType<typeof getUpdates>>, builds: BuildData, first: string | undefined, now: number) {
+function announced(games: BotGame[], updates: Awaited<ReturnType<typeof getUpdates>>, builds: BuildData, first: string | undefined, now: number) {
   const bySlug = new Map(games.map((g) => [g.slug, g]));
-  const runs: Record<string, ReturnType<typeof uploadRun> | ReturnType<typeof reportRun>> = {};
+  const runs: Record<string, AnnouncedRun> = {};
+  const cards = new Map<string, RunCard>();
+  const paths: Record<string, string> = {};
   const at = (game: BotGame, date: string) => {
     const upload = game.uploads.find((u) => u.at === date);
     if (upload) return uploadRun(game, upload, builds, first);
@@ -151,17 +182,35 @@ function announcedRuns(games: BotGame[], updates: Awaited<ReturnType<typeof getU
     if ((u.kind !== "stage" && u.kind !== "regression") || !u.game || now - Date.parse(u.date) > ANNOUNCED_RUNS_DAYS * DAY) continue;
     const game = bySlug.get(u.game.slug);
     if (!game) continue;
-    let run = null;
+    let run: AnnouncedRun | null = null;
     if (u.kind === "stage") {
       const event = game.timeline.find((e) => e.stage === u.stage);
-      if (!event || event.source === "maintainer") continue;
-      const report = event.url ? game.reports.find((r) => r.url === event.url) : undefined;
-      run = report ? reportRun(report, builds, first) : at(game, event.date);
+      const report = event?.url ? game.reports.find((r) => r.url === event.url) : undefined;
+      if (event && event.source !== "maintainer") run = report ? reportRun(report, builds, first) : at(game, event.date);
     } else run = at(game, u.date);
     if (run) runs[u.id] = run;
+    const caption =
+      u.kind === "regression" ? `Lower than ${u.from} before` : u.from ? `Up from ${u.from}` : u.first ? "First tested" : "First result on a main build";
+    paths[u.id] = runCardPath(u.id);
+    cards.set(runCardPath(u.id), {
+      name: game.name,
+      stage: u.stage ?? null,
+      caption,
+      date: (run?.date ?? u.date).slice(0, 10),
+      cover: game.art?.cover ? hostArt(game.art.cover, 440) : null,
+      hero: game.art?.hero ? hostArt(game.art.hero, 1280) : null,
+      color: game.art?.color ?? null,
+      tester: run?.by && /^[a-z\d](?:[a-z\d-]{0,38})$/i.test(run.by) ? { login: run.by, source: run.source === "upload" ? "Uploaded run report" : "Discussions report" } : null,
+      facts: run ? runFacts(run) : [{ label: "Result", value: "Set by a maintainer" }],
+    });
   }
-  return runs;
+  return { runs, cards, paths };
 }
+
+let cardsCache: Promise<Map<string, RunCard>> | undefined;
+/** The pictures of recent stage changes, by path, for src/pages/bot/cards/runs/[card].jpg.ts to draw. */
+export const runCards = () => (cardsCache ??= botData().then(() => builtCards!));
+let builtCards: Map<string, RunCard> | undefined;
 
 /** A game's furthest stage on each release it was run on, newest first, and whether the newest is a step back. */
 const releaseHistory = (tested: Tested | undefined, first: string | undefined) => ({
@@ -304,6 +353,8 @@ async function build() {
     return found ? { name: found.name, url: found.url, size: found.size } : null;
   };
 
+  const recentRuns = announced(games, updates, builds, firstRelease, now);
+  builtCards = recentRuns.cards;
   const data = {
     generated: new Date().toISOString(),
     games: games.map((g) => {
@@ -348,7 +399,9 @@ async function build() {
     stages: { now: day(0)?.counts ?? {}, week: { date: day(7)?.date ?? null, counts: day(7)?.counts ?? {} }, month: { date: day(30)?.date ?? null, counts: day(30)?.counts ?? {} } },
     testers: testers(games, now),
     /** The run behind each recent stage change in the games feed, by entry id (stage:<slug>:<stage>), for announcements. */
-    runs: announcedRuns(games, updates, builds, firstRelease, now),
+    runs: recentRuns.runs,
+    /** The picture of each recent stage change, by entry id (a path on the site). */
+    cards: recentRuns.paths,
     /** Store games the site hides (hidden.ts), by name: not listed anywhere, but the automod still knows them. */
     hiddenGames: [...new Set([...HIDDEN_TITLE_IDS].map((id) => titles[id]?.name).filter((n): n is string => Boolean(n)))],
     /**

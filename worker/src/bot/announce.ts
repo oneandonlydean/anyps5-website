@@ -249,7 +249,10 @@ async function gameEmbed(ctx: Ctx, entry: FeedEntry, plain: Embed): Promise<Embe
   if (!data || !game) return plain;
   const out: Embed = { ...plain, footer: { text: `${game.name} · /follow it to get a message when it moves up` } };
   if (kind === "stage" && stage) out.color = stageColor(stage as StageOrNone);
-  if (game.cover) out.thumbnail = { url: link(ctx.env, game.cover) };
+  // The site's picture of the change (game, stage, tester and figures) when it drew one; otherwise the cover.
+  const card = data.cards?.[id];
+  if (card) out.image = { url: `${link(ctx.env, card)}?v=${encodeURIComponent(data.generated)}` };
+  else if (game.cover) out.thumbnail = { url: link(ctx.env, game.cover) };
   const run = data.runs?.[id];
   if (!run) return out;
   const lines = [plain.description as string | undefined];

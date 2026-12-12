@@ -199,9 +199,13 @@ export function progressImage(card: ProgressCard): Promise<Response> {
 const SURFACE = "#0c1018";
 const LINE = "#1c2333";
 const number = new Intl.NumberFormat("en-GB");
-/** One decimal near either end, so 99.7% doesn't read as complete or 0.4% as nothing. */
-function share(done: number, total: number): string {
+/**
+ * One decimal near either end, so 99.7% doesn't read as complete or 0.4% as nothing; or always `digits` decimals,
+ * as the system libraries show (50.57%). Rounded down, so nothing reads as complete before it is.
+ */
+function share(done: number, total: number, digits?: number): string {
   const p = total ? (done / total) * 100 : 0;
+  if (digits !== undefined) return p >= 100 ? "100%" : `${(Math.floor(p * 10 ** digits) / 10 ** digits).toFixed(digits)}%`;
   const near = (p > 0 && p < 10) || (p > 99 && p < 100);
   return `${(Math.floor(p * (near ? 10 : 1)) / (near ? 10 : 1)).toFixed(near ? 1 : 0)}%`;
 }
@@ -221,7 +225,7 @@ function tile(eyebrow: string, color: string, big: string, small: string, bar: N
     h(
       "div",
       { flexDirection: "column", gap: 6 },
-      h("div", { fontFamily: "Bricolage", fontSize: 80, fontWeight: 800, color: TEXT, lineHeight: 1, letterSpacing: -2 }, big),
+      h("div", { fontFamily: "Bricolage", fontSize: big.length > 5 ? 64 : 80, fontWeight: 800, color: TEXT, lineHeight: 1, letterSpacing: -2 }, big),
       h("div", { fontSize: 24, color: MUTED, lineHeight: 1.25 }, small),
     ),
     bar,
@@ -240,7 +244,7 @@ function drawProgress(card: ProgressCard): Node {
   );
   return tilesCard("Progress", card.date, [
     libraries
-      ? tile("LIBRARIES", "#5b9bff", share(libraries.done, libraries.total), `${number.format(libraries.done)} of ${number.format(libraries.total)} functions`, meterBar(libraries.done, libraries.total, "#5b9bff"))
+      ? tile("LIBRARIES", "#5b9bff", share(libraries.done, libraries.total, 2), `${number.format(libraries.done)} of ${number.format(libraries.total)} functions`, meterBar(libraries.done, libraries.total, "#5b9bff"))
       : null,
     shaders ? tile("SHADERS", "#37e0c8", share(shaders.decoded, shaders.total), `of ${number.format(shaders.total)} GPU instructions decode`, meterBar(shaders.decoded, shaders.total, "#37e0c8")) : null,
     tile("GAMES", STAGE_HEX.Ingame, number.format(games.gameplay), `of ${number.format(games.tested)} tested reach gameplay`, stageBar),
@@ -323,7 +327,7 @@ function headline(eyebrow: string, color: string, big: string, small: string): N
     "div",
     { flexDirection: "column", gap: 10, width: LEFT },
     h("div", { alignItems: "center", gap: 12, fontSize: 22, fontWeight: 600, letterSpacing: 2, color: MUTED }, h("div", { width: 12, height: 12, borderRadius: 6, background: color }), eyebrow),
-    h("div", { fontFamily: "Bricolage", fontSize: 104, fontWeight: 800, color: TEXT, lineHeight: 1, letterSpacing: -3, marginTop: 8 }, big),
+    h("div", { fontFamily: "Bricolage", fontSize: big.length > 5 ? 80 : 104, fontWeight: 800, color: TEXT, lineHeight: 1, letterSpacing: -3, marginTop: 8 }, big),
     h("div", { fontSize: 26, color: MUTED, lineHeight: 1.3 }, small),
   );
 }
@@ -416,7 +420,7 @@ export const librariesImage = (card: LibrariesCard) =>
         "Libraries",
         card.date,
         [
-          headline("SYSTEM LIBRARIES", "#5b9bff", share(card.done, card.total), `${number.format(card.done)} of ${number.format(card.total)} functions implemented`),
+          headline("SYSTEM LIBRARIES", "#5b9bff", share(card.done, card.total, 2), `${number.format(card.done)} of ${number.format(card.total)} functions implemented`),
           facts([
             { color: "#3ddc84", text: `${number.format(card.complete)} libraries complete` },
             { color: "#5b9bff", text: `${number.format(card.started)} in progress` },
@@ -705,3 +709,92 @@ export const libraryImage = (card: LibraryCard) => {
     ),
   );
 };
+
+/** One fact on a run card: a small label over its value. */
+export interface RunFact {
+  label: string;
+  value: string;
+}
+
+export interface RunCard {
+  name: string;
+  /** The stage the game reached, and the line under it: "Up from Starts", "First tested". */
+  stage: StageOrNone | null;
+  caption: string;
+  /** When the run was, as YYYY-MM-DD. */
+  date: string;
+  cover: string | null;
+  hero: string | null;
+  color: string | null;
+  /** Who ran it: a GitHub login, and whether it was an uploaded run report or a Discussions report. */
+  tester: { login: string; source: string } | null;
+  facts: RunFact[];
+}
+
+/** The picture on a stage change's announcement: the game, the stage it reached, who ran it and the run's figures. */
+export function runImage(card: RunCard): Promise<Response> {
+  return cached(card, () => drawRun(card));
+}
+
+async function drawRun(card: RunCard): Promise<Buffer> {
+  const [cover, hero, avatar] = await Promise.all([
+    imageData(card.cover, 220),
+    imageData(card.hero, OG_WIDTH),
+    card.tester ? imageData(`https://github.com/${card.tester.login}.png?size=96`, 96) : null,
+  ]);
+  const rank = stageRank(card.stage);
+  const tone = (card.stage && STAGE_HEX[card.stage]) || MUTED;
+  const size = card.name.length > 34 ? 48 : card.name.length > 22 ? 58 : 68;
+  const facts = card.facts.slice(0, 4);
+
+  return render(
+    h(
+      "div",
+      { width: "100%", height: "100%", background: card.color ?? BG, fontFamily: "Geist", position: "relative" },
+      hero && img(hero, { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", opacity: 0.4 }),
+      h("div", { position: "absolute", inset: 0, backgroundImage: `linear-gradient(90deg, ${BG} 35%, rgba(6,8,13,0.8) 70%, rgba(6,8,13,0.5))` }),
+      h(
+        "div",
+        { position: "absolute", inset: 0, padding: `40px ${PAD + 16}px`, flexDirection: "column", gap: 26 },
+        h("div", { justifyContent: "space-between", alignItems: "center" }, brand("Compatibility"), h("div", { fontSize: 24, color: MUTED }, dateLabel(card.date))),
+        h(
+          "div",
+          { flex: 1, gap: 40, alignItems: "center", minHeight: 0 },
+          h(
+            "div",
+            { flex: 1, flexDirection: "column", gap: 18, minWidth: 0 },
+            h("div", { fontFamily: "Bricolage", fontSize: size, fontWeight: 800, color: TEXT, lineHeight: 1.02, letterSpacing: -1.5 }, card.name),
+            h("div", { alignItems: "baseline", gap: 16 }, h("div", { fontSize: 34, fontWeight: 700, color: tone }, card.stage ?? "Not tested"), h("div", { fontSize: 24, color: MUTED }, card.caption)),
+            h("div", { gap: 7 }, ...STAGES.map((s, i) => h("div", { width: 62, height: 10, borderRadius: 5, background: i <= rank ? STAGE_HEX[s.name] : UNTESTED }))),
+            card.tester &&
+              h(
+                "div",
+                { alignItems: "center", gap: 14, marginTop: 8 },
+                avatar ? img(avatar, { width: 48, height: 48, borderRadius: 24 }) : h("div", { width: 48, height: 48, borderRadius: 24, background: UNTESTED }),
+                h(
+                  "div",
+                  { flexDirection: "column" },
+                  h("div", { fontSize: 26, fontWeight: 600, color: TEXT }, `Tested by ${card.tester.login}`),
+                  h("div", { fontSize: 20, color: MUTED }, card.tester.source),
+                ),
+              ),
+          ),
+          cover && img(cover, { width: 200, height: 300, borderRadius: 16, objectFit: "cover", boxShadow: "0 24px 48px rgba(0,0,0,0.5)" }),
+        ),
+        facts.length > 0 &&
+          h(
+            "div",
+            { gap: 16 },
+            ...facts.map((f) =>
+              h(
+                "div",
+                { flex: 1, minWidth: 0, flexDirection: "column", gap: 6, padding: "16px 20px", background: "rgba(12,16,24,0.85)", border: `2px solid ${LINE}`, borderRadius: 16 },
+                h("div", { fontSize: 18, fontWeight: 600, letterSpacing: 1.5, color: MUTED }, f.label.toUpperCase()),
+                h("div", { display: "block", fontSize: 21, lineHeight: 1.3, color: TEXT, overflow: "hidden", lineClamp: 2 }, f.value),
+              ),
+            ),
+          ),
+      ),
+    ),
+  );
+}

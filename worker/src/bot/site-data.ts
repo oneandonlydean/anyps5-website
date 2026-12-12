@@ -97,6 +97,8 @@ export interface SiteData {
   };
   /** The run behind each recent stage change in the games feed, by entry id (stage:<slug>:<stage>); missing before it was added. */
   runs?: Record<string, LatestRun>;
+  /** The picture of each recent stage change in the games feed, by entry id: a path on the site. */
+  cards?: Record<string, string>;
   /** Store games the site hides, by name, for the automod; missing from data built before it was added. */
   hiddenGames?: string[];
   /** Commits on the default branch, as the home page counts them; missing from data built before it was added. */

@@ -118,9 +118,11 @@ it("a stage change shows the game's cover, who ran it and the run, with the test
   const site = JSON.stringify({
     games: [
       { slug: "a", name: "Game A", ids: ["PPSA00001"], stage: "Ingame", cover: "/art/a-240.webp", tested: null, blockers: [], thread: "" },
-      { slug: "m", name: "Game M", ids: ["PPSA00002"], stage: "Menus", cover: null, tested: null, blockers: [], thread: "" },
+      { slug: "m", name: "Game M", ids: ["PPSA00002"], stage: "Menus", cover: "/art/m-240.webp", tested: null, blockers: [], thread: "" },
     ],
     runs: { "stage:a:Ingame": run },
+    cards: { "stage:a:Ingame": "/bot/cards/runs/stage-a-ingame.jpg" },
+    generated: "2026-12-12T00:00:00.000Z",
     testers: { totals: {}, people: [] }, wanted: [], release: null, tracked: null, faq: [], answers: [], rules: null,
   });
   let xml = feed();
@@ -137,7 +139,7 @@ it("a stage change shows the game's cover, who ran it and the run, with the test
   expect(withRun).toMatchObject({
     title: "Game A reaches Ingame",
     color: 0x2fcfa6,
-    thumbnail: { url: expect.stringMatching(/^https?:\/\/[^/]+\/art\/a-240\.webp$/) },
+    image: { url: expect.stringMatching(/^https?:\/\/[^/]+\/bot\/cards\/runs\/stage-a-ingame\.jpg\?v=2026-12-12T00%3A00%3A00\.000Z$/) },
     author: { name: "Tested by tester", url: "https://github.com/tester", icon_url: "https://github.com/tester.png?size=64" },
     description: "Up from Starts.\nTested by <@d42>",
     footer: { text: "Game A · /follow it to get a message when it moves up" },
@@ -146,7 +148,11 @@ it("a stage change shows the game's cover, who ran it and the run, with the test
   expect(withRun.fields[0].value).toContain("AMD Radeon RX 7900 XTX");
   expect(withRun.fields[0].value).toContain("58.2 fps average");
   expect(withRun.fields[0].value).toContain("Missing: `sceNpCheck` and 2 more");
-  // No run for it (a maintainer set it): the game's card without the run.
+  // The drawn card already shows the cover, so there's no thumbnail beside it.
+  expect(withRun.thumbnail).toBeUndefined();
+  // No run for it (a maintainer set it): the game's cover without the run.
+  expect(withoutRun.thumbnail).toEqual({ url: expect.stringMatching(/^https?:\/\/[^/]+\/art\/m-240\.webp$/) });
+  expect(withoutRun.image).toBeUndefined();
   expect(withoutRun.author).toBeUndefined();
   expect(withoutRun.fields).toBeUndefined();
   expect(withoutRun.footer.text).toBe("Game M · /follow it to get a message when it moves up");
