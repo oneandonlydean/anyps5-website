@@ -69,8 +69,8 @@ const cut = (text: string, limit: number) => (text.length > limit ? `${text.slic
  */
 export const literal = (text: string) => text.replace(/[\\*_~`|[\]()<>#]/g, "\\$&").replace(/:\/\//g, ":\u200b//");
 
-/** The newest run, as lines: who ran it where, how far it got, how it ended and how fast it ran. */
-function latestRun(env: Env, run: LatestRun): string {
+/** A run, as lines: who ran it where, how far it got, how it ended and how fast it ran. */
+export function latestRun(env: Env, run: LatestRun): string {
   const system = [osName(run.os), run.gpu && literal(run.gpu)].filter(Boolean).join(" · ");
   const build = [run.build && `Build: ${run.build}`, run.buildKind && BUILD_KIND[run.buildKind], run.version && `game version ${run.version}`].filter(Boolean).join(" · ");
   const lines = [

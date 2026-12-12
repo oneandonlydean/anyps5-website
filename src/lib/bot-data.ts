@@ -66,37 +66,36 @@ function testers(games: Awaited<ReturnType<typeof getGames>>, now: number) {
 type BotGame = Awaited<ReturnType<typeof getGames>>[number];
 const LATEST_LISTED = 5;
 
-/**
- * A game's newest run, for /game: a Discussions report or an uploaded run report, whichever is newer, with what it
- * says about the system, the build and, for uploads, how the run ended and how fast it ran.
- */
-function latestRun(game: BotGame, builds: BuildData, first: string | undefined) {
-  const report = game.reports.filter((r) => r.stage || r.shown).sort((a, b) => b.date.localeCompare(a.date))[0];
-  const upload = [...game.uploads].sort((a, b) => b.at.localeCompare(a.at))[0];
-  if (upload && (!report || upload.at > report.date)) {
-    const list = (names: string[] | null, cut: number) => (names ? { names: names.slice(0, LATEST_LISTED), more: Math.max(0, names.length - LATEST_LISTED) + cut } : null);
-    const p = upload.perf;
-    return {
-      source: "upload" as const,
-      date: upload.at,
-      by: upload.login,
-      stage: upload.stage,
-      stated: upload.stated ?? null,
-      os: upload.os,
-      gpu: upload.gpu ?? upload.gpuVendor,
-      build: buildLabel(uploadBuild(upload, builds), first),
-      version: upload.contentVersion,
-      stop: upload.stop,
-      recovered: upload.recovered,
-      missing: list(upload.missing, upload.truncated.functions),
-      unsupported: list(upload.unsupported, upload.truncated.unsupported),
-      perf: p ? { fps: p.fps, low1: p.low1, seconds: p.seconds, cap: p.cap, resolution: p.resolutions[0] ?? null } : null,
-      verified: Boolean(upload.verifiedBy),
-      shown: null,
-      url: `/compatibility/${game.slug}?report=u${upload.id}`,
-    };
-  }
-  if (!report) return null;
+type Upload = BotGame["uploads"][number];
+type GameReport = BotGame["reports"][number];
+
+/** One uploaded run, as the bot shows it: who ran it where, how far it got, how it ended and how fast it ran. */
+function uploadRun(game: BotGame, upload: Upload, builds: BuildData, first: string | undefined) {
+  const list = (names: string[] | null, cut: number) => (names ? { names: names.slice(0, LATEST_LISTED), more: Math.max(0, names.length - LATEST_LISTED) + cut } : null);
+  const p = upload.perf;
+  return {
+    source: "upload" as const,
+    date: upload.at,
+    by: upload.login,
+    stage: upload.stage,
+    stated: upload.stated ?? null,
+    os: upload.os,
+    gpu: upload.gpu ?? upload.gpuVendor,
+    build: buildLabel(uploadBuild(upload, builds), first),
+    version: upload.contentVersion,
+    stop: upload.stop,
+    recovered: upload.recovered,
+    missing: list(upload.missing, upload.truncated.functions),
+    unsupported: list(upload.unsupported, upload.truncated.unsupported),
+    perf: p ? { fps: p.fps, low1: p.low1, seconds: p.seconds, cap: p.cap, resolution: p.resolutions[0] ?? null } : null,
+    verified: Boolean(upload.verifiedBy),
+    shown: null,
+    url: `/compatibility/${game.slug}?report=u${upload.id}`,
+  };
+}
+
+/** One Discussions report, as the bot shows it. */
+function reportRun(report: GameReport, builds: BuildData, first: string | undefined) {
   return {
     source: "report" as const,
     date: report.date,
@@ -118,6 +117,50 @@ function latestRun(game: BotGame, builds: BuildData, first: string | undefined) 
     shown: report.shown?.slice(0, 400) ?? null,
     url: report.url,
   };
+}
+
+/**
+ * A game's newest run, for /game: a Discussions report or an uploaded run report, whichever is newer, with what it
+ * says about the system, the build and, for uploads, how the run ended and how fast it ran.
+ */
+function latestRun(game: BotGame, builds: BuildData, first: string | undefined) {
+  const report = game.reports.filter((r) => r.stage || r.shown).sort((a, b) => b.date.localeCompare(a.date))[0];
+  const upload = [...game.uploads].sort((a, b) => b.at.localeCompare(a.at))[0];
+  if (upload && (!report || upload.at > report.date)) return uploadRun(game, upload, builds, first);
+  return report ? reportRun(report, builds, first) : null;
+}
+
+/** How long the run behind a stage change is kept for the announcements, which post within minutes. */
+const ANNOUNCED_RUNS_DAYS = 14;
+
+/**
+ * The run behind each recent stage change and "reported lower" entry in the games feed, by entry id, so the bot's
+ * announcement can show it: the report that set the stage, or the upload that confirmed it, or the first result on
+ * the lower release. A stage a maintainer set has no run.
+ */
+function announcedRuns(games: BotGame[], updates: Awaited<ReturnType<typeof getUpdates>>, builds: BuildData, first: string | undefined, now: number) {
+  const bySlug = new Map(games.map((g) => [g.slug, g]));
+  const runs: Record<string, ReturnType<typeof uploadRun> | ReturnType<typeof reportRun>> = {};
+  const at = (game: BotGame, date: string) => {
+    const upload = game.uploads.find((u) => u.at === date);
+    if (upload) return uploadRun(game, upload, builds, first);
+    const report = game.reports.find((r) => r.date === date);
+    return report ? reportRun(report, builds, first) : null;
+  };
+  for (const u of updates) {
+    if ((u.kind !== "stage" && u.kind !== "regression") || !u.game || now - Date.parse(u.date) > ANNOUNCED_RUNS_DAYS * DAY) continue;
+    const game = bySlug.get(u.game.slug);
+    if (!game) continue;
+    let run = null;
+    if (u.kind === "stage") {
+      const event = game.timeline.find((e) => e.stage === u.stage);
+      if (!event || event.source === "maintainer") continue;
+      const report = event.url ? game.reports.find((r) => r.url === event.url) : undefined;
+      run = report ? reportRun(report, builds, first) : at(game, event.date);
+    } else run = at(game, u.date);
+    if (run) runs[u.id] = run;
+  }
+  return runs;
 }
 
 /** A game's furthest stage on each release it was run on, newest first, and whether the newest is a step back. */
@@ -304,6 +347,8 @@ async function build() {
     },
     stages: { now: day(0)?.counts ?? {}, week: { date: day(7)?.date ?? null, counts: day(7)?.counts ?? {} }, month: { date: day(30)?.date ?? null, counts: day(30)?.counts ?? {} } },
     testers: testers(games, now),
+    /** The run behind each recent stage change in the games feed, by entry id (stage:<slug>:<stage>), for announcements. */
+    runs: announcedRuns(games, updates, builds, firstRelease, now),
     /** Store games the site hides (hidden.ts), by name: not listed anywhere, but the automod still knows them. */
     hiddenGames: [...new Set([...HIDDEN_TITLE_IDS].map((id) => titles[id]?.name).filter((n): n is string => Boolean(n)))],
     /**

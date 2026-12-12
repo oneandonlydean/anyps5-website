@@ -5,7 +5,7 @@ import { forgetSiteData } from "../src/bot/site-data";
 import { runCron } from "../src/bot/cron";
 import { makeCtx, type Env } from "../src/bot/env";
 import { setSetting, type AnnounceChannels } from "../src/bot/guild";
-import { CHANNEL_POST, PULLS, json, mockFetch, pull, pulls, setCursor } from "./helpers";
+import { CHANNEL_POST, PULLS, addUser, json, mockFetch, pull, pulls, setCursor } from "./helpers";
 
 const T0 = "2026-10-01T00:00:00Z";
 const at = (minute: number) => `2026-10-01T00:${String(minute).padStart(2, "0")}:00Z`;
@@ -104,6 +104,52 @@ it("posts games that reach a new stage, each once, starting from what the feed a
   const sent = posts(calls, "games");
   expect(sent.map((p) => p.embeds[0].title)).toEqual(["Game B & C reaches Ingame"]);
   expect(sent[0].allowed_mentions).toEqual({ parse: [] });
+});
+
+it("a stage change shows the game's cover, who ran it and the run, with the tester's Discord account when linked", async () => {
+  await setCursor(T0);
+  forgetSiteData();
+  await addUser({ discord_id: "d42", github_id: 42, github_login: "Tester" });
+  const run = {
+    source: "upload", date: T0, by: "tester", stage: "Ingame", stated: "Ingame", os: "linux", gpu: "AMD Radeon RX 7900 XTX", build: "v0.1.5", version: "01.000",
+    stop: { kind: "none", reason: "quit-requested", message: "The window was closed." }, recovered: false, missing: { names: ["sceNpCheck"], more: 2 }, unsupported: null,
+    perf: { fps: 58.2, low1: 41, seconds: 120, cap: 60, resolution: "1920x1080" }, verified: false, shown: null, url: "/compatibility/a?report=u7",
+  };
+  const site = JSON.stringify({
+    games: [
+      { slug: "a", name: "Game A", ids: ["PPSA00001"], stage: "Ingame", cover: "/art/a-240.webp", tested: null, blockers: [], thread: "" },
+      { slug: "m", name: "Game M", ids: ["PPSA00002"], stage: "Menus", cover: null, tested: null, blockers: [], thread: "" },
+    ],
+    runs: { "stage:a:Ingame": run },
+    testers: { totals: {}, people: [] }, wanted: [], release: null, tracked: null, faq: [], answers: [], rules: null,
+  });
+  let xml = feed();
+  const calls = mockFetch({ [PULLS]: () => pulls([]), [CHANNEL_POST]: () => new Response(null, { status: 204 }) });
+  await announceTo({ games: "games" });
+  const e = withEnv({ ASSETS: { fetch: async (url: string) => new Response(String(url).endsWith("/bot/data.json") ? site : xml) } as unknown as Fetcher });
+  await runCron(e, EVERYTHING);
+  xml = feed(["stage:a:Ingame", "Game A reaches Ingame"], ["stage:m:Menus", "Game M reaches Menus"]);
+  await runCron(e, EVERYTHING);
+
+  const sent = posts(calls, "games").map((p) => p.embeds[0]);
+  const withRun = sent.find((m) => m.title === "Game A reaches Ingame");
+  const withoutRun = sent.find((m) => m.title === "Game M reaches Menus");
+  expect(withRun).toMatchObject({
+    title: "Game A reaches Ingame",
+    color: 0x2fcfa6,
+    thumbnail: { url: expect.stringMatching(/^https?:\/\/[^/]+\/art\/a-240\.webp$/) },
+    author: { name: "Tested by tester", url: "https://github.com/tester", icon_url: "https://github.com/tester.png?size=64" },
+    description: "Up from Starts.\nTested by <@d42>",
+    footer: { text: "Game A · /follow it to get a message when it moves up" },
+  });
+  expect(withRun.fields[0].name).toBe("The run (uploaded run report)");
+  expect(withRun.fields[0].value).toContain("AMD Radeon RX 7900 XTX");
+  expect(withRun.fields[0].value).toContain("58.2 fps average");
+  expect(withRun.fields[0].value).toContain("Missing: `sceNpCheck` and 2 more");
+  // No run for it (a maintainer set it): the game's card without the run.
+  expect(withoutRun.author).toBeUndefined();
+  expect(withoutRun.fields).toBeUndefined();
+  expect(withoutRun.footer.text).toBe("Game M · /follow it to get a message when it moves up");
 });
 
 it("reads the site's Atom feeds", () => {

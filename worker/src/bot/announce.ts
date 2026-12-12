@@ -3,7 +3,9 @@ import * as discord from "./discord";
 import { baseUrl, log, type Ctx, type Env } from "./env";
 import * as github from "./github";
 import type { AnnounceChannels, AnnounceKind, AnnouncePings } from "./guild";
-import { siteData } from "./site-data";
+import { latestRun } from "./commands";
+import { link, siteData, stageColor } from "./site-data";
+import type { StageOrNone } from "../../../src/lib/stages";
 import { releaseMessage, weekFigures, weekMessage, weekOf, type WeekFigures } from "./summaries";
 
 /**
@@ -181,6 +183,8 @@ interface FeedBridge {
   color: number;
   /** Entries to leave for later, such as a day that is not over yet. */
   ready?: (entry: FeedEntry) => boolean;
+  /** Builds the entry's embed from the plain one, such as adding a game's cover and the run behind it. */
+  embed?: (ctx: Ctx, entry: FeedEntry, plain: Embed) => Promise<Embed>;
   /** Runs after an entry is posted, such as telling the members who follow its game. */
   after?: (ctx: Ctx, entry: FeedEntry) => Promise<void>;
 }
@@ -216,15 +220,8 @@ async function announceFeed(ctx: Ctx, bridge: FeedBridge): Promise<void> {
   }
   // Several entries at once ping only once, on the first.
   for (const [index, entry] of fresh.entries()) {
-    await post(
-      ctx,
-      bridge.kind,
-      to,
-      {
-        embeds: [{ title: entry.title.slice(0, 256), url: entry.url, description: entry.summary.slice(0, 2000) || undefined, color: bridge.color, timestamp: entry.updated || undefined }],
-      },
-      index === 0,
-    );
+    const plain: Embed = { title: entry.title.slice(0, 256), url: entry.url, description: entry.summary.slice(0, 2000) || undefined, color: bridge.color, timestamp: entry.updated || undefined };
+    await post(ctx, bridge.kind, to, { embeds: [bridge.embed ? await bridge.embed(ctx, entry, plain).catch(() => plain) : plain] }, index === 0);
     seen.add(entry.id);
     await remember();
     log("feed_entry_announced", { feed: bridge.path, id: entry.id });
@@ -234,7 +231,37 @@ async function announceFeed(ctx: Ctx, bridge: FeedBridge): Promise<void> {
 
 /** Games that reached a new stage, from the site's games feed; members who follow the game get a direct message. */
 export const announceGames = (ctx: Ctx) =>
-  announceFeed(ctx, { path: "/feeds/games.xml", kind: "games", key: "games_seen", color: 0x3ddc84, after: tellFollowers });
+  announceFeed(ctx, { path: "/feeds/games.xml", kind: "games", key: "games_seen", color: 0x3ddc84, embed: gameEmbed, after: tellFollowers });
+
+type Embed = Record<string, unknown>;
+const GITHUB_LOGIN = /^[a-z\d](?:[a-z\d-]{0,38})$/i;
+
+/**
+ * A game's stage change with the game's cover, the stage's colour, who ran it (their GitHub account, and their Discord
+ * account when they linked it) and the run itself: system, build, how far it got, how it ended and how fast it ran.
+ * Entries the site has no run for (a maintainer set the stage, or data from before runs were added) stay plain.
+ */
+async function gameEmbed(ctx: Ctx, entry: FeedEntry, plain: Embed): Promise<Embed> {
+  const id = entry.id.split("#")[1] ?? "";
+  const [kind, slug, stage] = id.split(":");
+  const data = await siteData(ctx.env);
+  const game = data?.games.find((g) => g.slug === slug);
+  if (!data || !game) return plain;
+  const out: Embed = { ...plain, footer: { text: `${game.name} · /follow it to get a message when it moves up` } };
+  if (kind === "stage" && stage) out.color = stageColor(stage as StageOrNone);
+  if (game.cover) out.thumbnail = { url: link(ctx.env, game.cover) };
+  const run = data.runs?.[id];
+  if (!run) return out;
+  const lines = [plain.description as string | undefined];
+  if (run.by && GITHUB_LOGIN.test(run.by)) {
+    out.author = { name: `Tested by ${run.by}`, url: `https://github.com/${run.by}`, icon_url: `https://github.com/${run.by}.png?size=64` };
+    const member = await ctx.env.DB.prepare("SELECT discord_id FROM users WHERE lower(github_login) = lower(?) AND discord_id IS NOT NULL").bind(run.by).first<string>("discord_id");
+    if (member) lines.push(`Tested by <@${member}>`);
+  }
+  out.description = lines.filter(Boolean).join("\n") || undefined;
+  out.fields = [{ name: run.source === "upload" ? "The run (uploaded run report)" : "The report", value: latestRun(ctx.env, run), inline: false }];
+  return out;
+}
 
 /** Direct messages per stage rise. Each takes two requests from the run's budget of about 44. */
 const FOLLOWERS_PER_RISE = 10;

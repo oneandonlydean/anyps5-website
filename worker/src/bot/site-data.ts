@@ -95,6 +95,8 @@ export interface SiteData {
     totals: { testers: number; reports: number; uploads: number; month: number; week: number };
     people: { login: string; reports: number; uploads: number; games: number; month: number; week: number; last: string }[];
   };
+  /** The run behind each recent stage change in the games feed, by entry id (stage:<slug>:<stage>); missing before it was added. */
+  runs?: Record<string, LatestRun>;
   /** Store games the site hides, by name, for the automod; missing from data built before it was added. */
   hiddenGames?: string[];
   /** Commits on the default branch, as the home page counts them; missing from data built before it was added. */
