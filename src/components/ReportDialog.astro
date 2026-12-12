@@ -56,7 +56,7 @@ const data = {
 <script>
   import { freezeOf, spanText, type BenchStats } from "../lib/bench";
   import { padInputFileName, padInputLine, REPLAY_VARIABLE, type PadInputSummary } from "../lib/pad-input";
-  import { commandLine, runLines, type RunRecipe } from "../lib/recipe";
+  import { commandLine, inputText, runLines, type RunRecipe } from "../lib/recipe";
   import type { RunReport } from "../lib/run-report";
   import type { Report } from "../lib/schema";
   import { stageSlug, type StageOrNone } from "../lib/stages";
@@ -375,11 +375,21 @@ const data = {
         // The runtime's own frame times, which the site can't check: shown, never counted.
         const f = r.run.frameMs;
         if (!f) return note;
+        // A freeze shows in the longest frame, which newer builds report, even where the percentiles look ordinary.
+        const longest = r.run.longestFrameMs;
+        const frozen = typeof longest === "number" && r.run.fpsWindowSeconds ? freezeOf({ seconds: r.run.fpsWindowSeconds, frameMs: { p50: f.p50, max: longest } }) : null;
         return el(
           "div",
           {},
           note,
-          el("div", { className: "rd-stats" }, stat("Frame time", `${f.p50.toFixed(1)} ms`, "median, as AnyPS5 reported it"), stat("90th percentile", `${f.p90.toFixed(1)} ms`), stat("99th percentile", `${f.p99.toFixed(1)} ms`)),
+          el(
+            "div",
+            { className: "rd-stats" },
+            stat("Frame time", `${f.p50.toFixed(1)} ms`, "median, as AnyPS5 reported it"),
+            stat("90th percentile", `${f.p90.toFixed(1)} ms`),
+            stat("99th percentile", `${f.p99.toFixed(1)} ms`),
+            frozen ? stat("Froze", spanText(frozen.seconds), "one frame stayed on screen that long") : typeof longest === "number" ? stat("Longest frame", `${longest.toFixed(1)} ms`) : null,
+          ),
         );
       }
       const m = b.measured;
@@ -439,6 +449,7 @@ const data = {
         lines.length ? el("pre", { className: "mono rd-recipe" }, lines.join(" \\\n")) : el("p", { className: "rd-faint" }, "The recipe is empty."),
         facts([
           ["Config files", recipe.configFiles.length ? recipe.configFiles.join(", ") : null],
+          ["Controller input", inputText(recipe.input)],
           ["Hidden", JSON.stringify(recipe).includes("[redacted]") ? "Values with a user name or path in them show as [redacted]." : null],
         ]),
         lines.length ? el("div", { className: "rd-actions" }, copy) : null,

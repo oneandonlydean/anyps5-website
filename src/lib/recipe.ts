@@ -19,6 +19,42 @@ export interface RunRecipe {
   argv: string[];
   environment: Record<string, string>;
   configFiles: string[];
+  /** Where the run's controller input came from; builds before boykopovar/AnyPS5 feat/run-report-pad-input leave it out. */
+  input?: RecipeInput;
+}
+
+/**
+ * The recipe's `input`: `recording` is the anyps5-pad.txt AnyPS5 wrote beside the report (null when the game never
+ * read the controller), the file names of APS5_PAD_SCRIPT, APS5_PAD_REPLAY and APS5_PAD_RECORD, the script's loop,
+ * whether APS5_PAD_INPUT_FILE or APS5_PAD_SCRIPT_LIVE fed input while the game ran (`live`, which only a recording
+ * holds), and whether APS5_NO_PAD_INPUT was set.
+ */
+export interface RecipeInput {
+  recording: string | null;
+  recordingTruncated: boolean;
+  script: string | null;
+  scriptLoopMs: number | null;
+  replay: string | null;
+  record: string | null;
+  live: boolean;
+  keyboardIgnored: boolean;
+}
+
+/** The recipe's input as the site keeps it: known fields of the right type, anything else left out. */
+function readInput(v: unknown): RecipeInput | undefined {
+  if (!isObject(v)) return undefined;
+  const name = (x: unknown) => (isText(x, 255) && x !== "" ? x : null);
+  const loop = v.scriptLoopMs;
+  return {
+    recording: name(v.recording),
+    recordingTruncated: v.recordingTruncated === true,
+    script: name(v.script),
+    scriptLoopMs: Number.isInteger(loop) && (loop as number) > 0 && (loop as number) <= 86_400_000 ? (loop as number) : null,
+    replay: name(v.replay),
+    record: name(v.record),
+    live: v.live === true,
+    keyboardIgnored: v.keyboardIgnored === true,
+  };
 }
 
 /** The whole file, in bytes of UTF-8; a recipe is a few hundred bytes. */
@@ -73,6 +109,7 @@ export function validateRecipe(data: unknown): { recipe: RunRecipe; issues: [] }
       argv: redactArguments(data.argv as string[]),
       environment: Object.fromEntries(Object.entries(env as Record<string, string>).filter(([k]) => !SECRET.test(k)).sort(([a], [b]) => a.localeCompare(b))),
       configFiles: data.configFiles as string[],
+      ...(readInput(data.input) ? { input: readInput(data.input) } : {}),
     },
     issues: [],
   };
@@ -102,8 +139,23 @@ export function checkRecipe(report: RunReport, recipe: RunRecipe): string[] {
  * shown as `anyps5`, never the recipe's first argument: that is the program's own path (normally [redacted]), and an
  * uploaded file could put any program there, such as `bash -c '…'`, for someone else to run.
  */
-export function runLines(recipe: Pick<RunRecipe, "argv" | "environment">): string[] {
-  return [...environmentLines(recipe.environment), commandLine(["anyps5", ...recipe.argv.slice(1)])];
+export function runLines(recipe: Pick<RunRecipe, "argv" | "environment" | "input">): string[] {
+  const input: Record<string, string> = recipe.input?.keyboardIgnored ? { APS5_NO_PAD_INPUT: "1" } : {};
+  return [...environmentLines({ ...recipe.environment, ...input }), commandLine(["anyps5", ...recipe.argv.slice(1)])];
+}
+
+/** What the recipe says about the controller input, in words; null when it says nothing. */
+export function inputText(input: RecipeInput | undefined): string | null {
+  if (!input) return null;
+  const parts = [
+    input.recording ? `AnyPS5 recorded it as ${input.recording}${input.recordingTruncated ? ", cut short at its size limit" : ""}` : null,
+    input.record ? `recorded with APS5_PAD_RECORD as ${input.record}` : null,
+    input.script ? `pad script ${input.script}${input.scriptLoopMs ? `, looping every ${input.scriptLoopMs} ms` : ""}` : null,
+    input.replay ? `replayed ${input.replay}` : null,
+    input.live ? "commands sent while it ran (APS5_PAD_INPUT_FILE)" : null,
+    input.keyboardIgnored ? "keyboard and mouse ignored" : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join("; ") : "No controller input settings";
 }
 
 /** The arguments as one shell line, quoting any that need it. */

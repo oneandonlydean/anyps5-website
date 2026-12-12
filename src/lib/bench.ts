@@ -81,7 +81,7 @@ export interface Freeze {
 }
 
 /** A freeze is a frame of at least 2 s that took a quarter or more of the measured time. */
-export function freezeOf(m: Pick<FrameStats, "seconds" | "frameMs">): Freeze | null {
+export function freezeOf(m: { seconds: number; frameMs: Pick<FrameStats["frameMs"], "p50" | "max"> }): Freeze | null {
   const longest = m.frameMs.max / 1000;
   if (longest < 2 || longest < m.seconds / 4 || m.frameMs.p50 <= 0) return null;
   return { typicalFps: Math.round(1000 / m.frameMs.p50), seconds: Math.round(longest) };

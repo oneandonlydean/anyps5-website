@@ -113,9 +113,9 @@ describe("a run that froze", () => {
   it("leaves a run with only short hitches, or a long one in a much longer run, as it is", () => {
     expect(freezeOf(benchStats(fits()).measured)).toBeNull();
     // A 10 s load in 20 minutes of play: the average still describes the run.
-    expect(freezeOf({ seconds: 1200, frameMs: { p50: 16.7, p90: 17, p99: 20, p999: 40, max: 10_000 } })).toBeNull();
+    expect(freezeOf({ seconds: 1200, frameMs: { p50: 16.7, max: 10_000 } })).toBeNull();
     // Half a second is a hitch, however short the run.
-    expect(freezeOf({ seconds: 1.5, frameMs: { p50: 16.7, p90: 17, p99: 20, p999: 500, max: 500 } })).toBeNull();
+    expect(freezeOf({ seconds: 1.5, frameMs: { p50: 16.7, max: 500 } })).toBeNull();
   });
 
   it("spells lengths of time in words", () => {

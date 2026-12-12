@@ -51,6 +51,17 @@ describe("validateRunReport", () => {
     expect(validateRunReport(report).issues.join(" ")).toContain("run/frameMs");
   });
 
+  it("accepts the longest frame newer builds write, and refuses one the run can't have had", () => {
+    const report = load("stop-none.json");
+    report.run.longestFrameMs = 272214.2;
+    expect(validateRunReport(report).issues).toEqual([]);
+    expect(checkReport(validateRunReport(report).report!, facts(), NOW).errors).toEqual([]);
+    report.run.longestFrameMs = null;
+    expect(validateRunReport(report).issues).toEqual([]);
+    report.run.longestFrameMs = report.run.fpsWindowSeconds * 1000 + 50;
+    expect(checkReport(validateRunReport(report).report!, facts(), NOW).errors).toContain("The longest frame is longer than the time frames were measured over.");
+  });
+
   it("accepts the guest call sites of missing functions, which builds since aaa2a540 write", () => {
     const report = load("stop-missing-function.json");
     report.missing.functions[0].callers = ["eboot.bin+0x1a2b", "libSceNpManager.prx+0x40"];

@@ -340,6 +340,11 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
       el("b", "Shown with your report:"),
       el("pre", lines.join(" \\\n") || "(nothing: the recipe is empty)"),
       ...(read.recipe.configFiles.length ? [el("span", `Config files: ${read.recipe.configFiles.join(", ")}`, "muted")] : []),
+      ...(read.recipe.input?.recording && !padInput
+        ? [el("span", `AnyPS5 recorded the controller input as ${read.recipe.input.recording}, beside this recipe. Add it below, so others can press the same buttons.`, "muted")]
+        : read.recipe.input?.live && !read.recipe.input.recording && !padInput
+          ? [el("span", "Some input was sent while it ran, and wasn't recorded: others can't press the same buttons. Record the next run with APS5_PAD_RECORD.", "muted")]
+          : []),
     );
     recipePreview.hidden = false;
     recipe = JSON.stringify(read.recipe);
