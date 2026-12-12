@@ -63,7 +63,7 @@ Every command answers only the person who ran it, except `/faq`, `/rules` and `/
 | `/games <stage> [gpu] [os]` | Games that reach a stage, on any system or on yours | Everyone |
 | `/screenshot [game]` | A community screenshot, from any game or one you pick | Everyone |
 | `/report [game]` | How to report how far a game gets | Everyone |
-| `/upload <report> [bench] [recipe] [input] [game] [name] [reached]` | Upload a run report (anyps5-report.json), with its frame-time file, recipe and controller recording, as on the site's report page | Everyone |
+| `/upload [report] [bench] [recipe] [input] [game] [name] [reached]` | Upload a run report (anyps5-report.json), with its frame-time file, recipe and controller recording, as on the site's report page; with no files attached it opens a dialog | Everyone |
 | `/follow <game>` | Get a direct message when a game reaches a new stage | Everyone |
 | `/unfollow <game>` | Stop following a game | Everyone |
 | `/following` | The games you follow | Everyone |

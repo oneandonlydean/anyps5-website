@@ -91,7 +91,7 @@ export const COMMANDS = [
     name: "upload",
     description: "Upload a run report (anyps5-report.json), as on the site's report page",
     options: [
-      { type: 11, name: "report", description: "The anyps5-report.json AnyPS5 wrote", required: true },
+      { type: 11, name: "report", description: "The anyps5-report.json AnyPS5 wrote; leave out to open a dialog instead", required: false },
       { type: 11, name: "bench", description: "Its frame-time file (aps5-bench-….json.gz), needed when the run showed frames", required: false },
       { type: 11, name: "recipe", description: "Its run recipe (anyps5-recipe.json), optional", required: false },
       { type: 11, name: "input", description: "Its controller recording (from APS5_PAD_RECORD) or pad script, optional", required: false },

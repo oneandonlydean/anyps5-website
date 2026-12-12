@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { expect, it } from "vitest";
 import sample from "../../tests/fixtures/run-reports/stop-unsupported-shader.json";
 import noTitle from "../../tests/fixtures/run-reports/missing-metadata-gpu.json";
-import { uploadCommand } from "../src/bot/upload";
+import { kindOf, UPLOAD_FORM, uploadCommand, uploadSubmit } from "../src/bot/upload";
 import { addUser, mockFetch } from "./helpers";
 
 const API = "https://discord.com/api/v10";
@@ -66,7 +66,7 @@ it("/upload takes a report under the member's linked GitHub account, by the site
   // The same run twice is refused, as on the site.
   expect((await upload("tester", { report: { body: report } })).final).toBe("Not uploaded: This run was already uploaded.");
   // A report without a title ID asks for the game.
-  expect((await upload("tester", { report: { body: fresh(noTitle) } })).final).toContain("with **game** set to its title ID");
+  expect((await upload("tester", { report: { body: fresh(noTitle) } })).final).toContain("give its **title ID**");
 
   // A blocked account can't upload from Discord either.
   await env.SITE_DB!.prepare("UPDATE accounts SET blocked = 1 WHERE github_id = 4242").run();
@@ -77,4 +77,89 @@ it("/upload refuses oversized files at once, and only reads files from Discord's
   await addUser({ discord_id: "sizes", github_id: 5151, github_login: "sizes-gh" });
   expect((await upload("sizes", { report: { body: {}, size: 70_000 } })).first.data.content).toBe("A run report is at most 64 KB.");
   expect((await upload("sizes", { report: { body: fresh(sample), url: "https://evil.example/report.json" } })).final).toContain("Discord didn't hand over the files");
+});
+
+/** Sends the /upload dialog back as Discord does: the files' ids in the file upload, the choice, the text fields. */
+async function submit(user: string, files: { filename: string; body: unknown }[], fields: { reached?: string; game?: string; name?: string } = {}) {
+  const attachments = Object.fromEntries(files.map((f, n) => [`f${n}`, { id: `f${n}`, filename: f.filename, size: JSON.stringify(f.body).length, url: `${CDN}f${n}` }]));
+  const calls = mockFetch({
+    [`GET ${CDN}`]: (c) => new Response(JSON.stringify(files[Number(c.url.slice(CDN.length + 1))]!.body)),
+    [`PATCH ${API}/webhooks/app123/tok/messages/@original`]: () => new Response(null, { status: 204 }),
+    "POST https://api.github.com/": () => new Response(null, { status: 204 }),
+  });
+  const waiting: Promise<unknown>[] = [];
+  const label = (component: object) => ({ type: 18, component });
+  const res = uploadSubmit(
+    env,
+    {
+      type: 5,
+      token: "tok",
+      guild_id: "g1",
+      member: { user: { id: user, username: user }, roles: [] },
+      data: {
+        custom_id: UPLOAD_FORM,
+        components: [
+          label({ type: 19, custom_id: "files", values: files.map((_, n) => `f${n}`) }),
+          label({ type: 3, custom_id: "reached", values: [fields.reached ?? "none"] }),
+          label({ type: 4, custom_id: "game", value: fields.game ?? "" }),
+          label({ type: 4, custom_id: "name", value: fields.name ?? "" }),
+        ],
+        resolved: { attachments } as never,
+      },
+    } as never,
+    (p) => waiting.push(p),
+  );
+  const first = await res.json<{ type: number; data: { content?: string } }>();
+  for (let done = 0; done < waiting.length; done = waiting.length) await Promise.allSettled(waiting.slice(done));
+  const reply = calls.find((c) => c.method === "PATCH");
+  return { first, final: reply ? (JSON.parse(reply.body).content as string) : undefined };
+}
+
+it("/upload with no files opens a dialog: one box for the files, how far it got, and the game", async () => {
+  const res = uploadCommand(env, { type: 2, token: "tok", guild_id: "g1", member: { user: { id: "u", username: "u" }, roles: [] }, data: { name: "upload", options: [] } }, () => {});
+  const form = await res.json<{ type: number; data: { custom_id: string; components: { label: string; component: { type: number; custom_id: string; max_values?: number; required?: boolean; options?: { value: string }[] } }[] } }>();
+  expect(form.type).toBe(9);
+  expect(form.data.custom_id).toBe(UPLOAD_FORM);
+  expect(form.data.components.map((c) => [c.label, c.component.type, c.component.custom_id])).toEqual([
+    ["Files", 19, "files"],
+    ["How far it got", 3, "reached"],
+    ["Title ID", 4, "game"],
+    ["Game name", 4, "name"],
+  ]);
+  expect(form.data.components[0]!.component.max_values).toBe(4);
+  // Nothing is assumed about how far it got: the choice is required, "No frames" included.
+  expect(form.data.components[1]!.component).toMatchObject({ required: true });
+  expect(form.data.components[1]!.component.options!.map((o) => o.value)).toEqual(["none", "presents", "menus", "ingame", "playable"]);
+});
+
+it("the /upload dialog sorts its files, whatever they're called, and uploads them", async () => {
+  await addUser({ discord_id: "dialog", github_id: 6161, github_login: "dialog-gh" });
+  const report = fresh(sample) as typeof sample & { run: { id: string } };
+  const recipe = { format: "anyps5-recipe", version: 1, generated: report.generated, run: { id: report.run.id }, anyps5: { commit: report.anyps5.commit }, argv: ["anyps5"], environment: {}, configFiles: [] };
+  const { first, final } = await submit("dialog", [
+    { filename: "recipe-copy.json", body: recipe },
+    { filename: "my run.json", body: report },
+  ]);
+  expect(first.type).toBe(5);
+  expect(final).toContain("Thanks! Uploaded as **dialog-gh**");
+  expect(await env.SITE_DB!.prepare("SELECT recipe IS NOT NULL AS kept FROM uploads WHERE run_id = ?").bind(report.run.id).first("kept")).toBe(1);
+
+  // Two of a kind are refused, naming both.
+  expect((await submit("dialog", [{ filename: "a.json", body: fresh(sample) }, { filename: "b.json", body: fresh(sample) }])).final).toBe(
+    "Not uploaded: a.json and b.json both look like the run report. Attach one of each.",
+  );
+  // No report among them.
+  expect((await submit("dialog", [{ filename: "anyps5-recipe.json", body: recipe }])).final).toContain("none of the files is a run report");
+  // A report without a title ID asks for it, now in the dialog's words.
+  expect((await submit("dialog", [{ filename: "anyps5-report.json", body: fresh(noTitle) }])).final).toContain("give its **title ID**");
+});
+
+it("tells the files apart as the site's drop zone does", () => {
+  const json = (o: object) => new TextEncoder().encode(JSON.stringify(o));
+  expect(kindOf("anyps5-pad.txt", new Uint8Array())).toBe("input");
+  expect(kindOf("run.txt.gz", new Uint8Array())).toBe("input");
+  expect(kindOf("aps5-bench-40f2a9c3d1b7-123.json.gz", new Uint8Array())).toBe("bench");
+  expect(kindOf("renamed.json", json({ format: "anyps5-recipe" }))).toBe("recipe");
+  expect(kindOf("anyps5-report.json", json({ format: "anyps5-report" }))).toBe("report");
+  expect(kindOf("notes.json", new TextEncoder().encode("not json"))).toBe("report");
 });

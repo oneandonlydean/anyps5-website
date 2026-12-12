@@ -1,4 +1,4 @@
-import { uploadCommand } from "./upload";
+import { UPLOAD_FORM, uploadCommand, uploadSubmit } from "./upload";
 import { leaderboard, stats } from "./boards";
 import { isSiteCommand, reply, runSiteCommand, suggest, type Option } from "./commands";
 import { error, games, profile, recent, screenshot, setup } from "./community";
@@ -159,6 +159,7 @@ export async function interactions(req: Request, env: Env, wait: (p: Promise<unk
   if (interaction.type === PING) return Response.json({ type: PONG });
 
   const caller = interaction.member?.user.id ?? interaction.user?.id;
+  if (interaction.type === MODAL_SUBMIT && interaction.data?.custom_id === UPLOAD_FORM) return uploadSubmit(env, interaction, wait);
   const server = serverTools(env, interaction);
   if (server) return server;
   if (interaction.type === AUTOCOMPLETE && interaction.data) return suggest(env, interaction.data.name, interaction.data.options, caller);
