@@ -165,11 +165,26 @@ it("posts each finished day's progress summary once, never today's", async () =>
   xml = feed(digest("2026-10-01"), digest("2026-09-30"));
   await runCron(e, EVERYTHING);
   expect(posts(calls, "progress")).toHaveLength(0);
-  // Just after midnight the site may not have rebuilt with the day's last merges yet, so nothing is posted.
+  // The first run was at 00:10, before 30 September's summary was settled, so it's posted once it is; 1 October's waits
+  // for 01:00 the next day, as the site may not have rebuilt with the day's last merges yet.
   await runCron(e, new Date("2026-10-02T00:10:00Z"));
-  expect(posts(calls, "progress")).toHaveLength(0);
+  expect(posts(calls, "progress").map((p) => p.embeds[0].title)).toEqual(["Progress on 2026-09-30: 100 changes merged"]);
   await runCron(e, new Date("2026-10-02T01:00:00Z"));
   await runCron(e, new Date("2026-10-02T01:10:00Z"));
+  expect(posts(calls, "progress").map((p) => p.embeds[0].title)).toEqual(["Progress on 2026-09-30: 100 changes merged", "Progress on 2026-10-01: 100 changes merged"]);
+});
+
+it("posts the summary of the day announcements were set up on, once that day is over", async () => {
+  await setCursor(T0);
+  const digest = (day: string) => [`digest:${day}`, `Progress on ${day}: 100 changes merged`] as [string, string];
+  const xml = feed(digest("2026-10-01"), digest("2026-09-30"));
+  const calls = mockFetch({ [PULLS]: () => pulls([]), [CHANNEL_POST]: () => new Response(null, { status: 204 }) });
+  await announceTo({ digest: "progress" });
+  const e = withEnv({ ASSETS: { fetch: async () => new Response(xml) } as unknown as Fetcher });
+  // Set up at midday: the finished day before is only recorded, and today's isn't finished yet.
+  await runCron(e, new Date("2026-10-01T12:00:00Z"));
+  expect(posts(calls, "progress")).toHaveLength(0);
+  await runCron(e, new Date("2026-10-02T01:00:00Z"));
   expect(posts(calls, "progress").map((p) => p.embeds[0].title)).toEqual(["Progress on 2026-10-01: 100 changes merged"]);
 });
 

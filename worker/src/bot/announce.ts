@@ -207,9 +207,10 @@ async function announceFeed(ctx: Ctx, bridge: FeedBridge): Promise<void> {
     const remembered = [...all.map((e) => e.id).filter((id) => seen.has(id)), ...[...seen].filter((id) => !all.some((e) => e.id === id))];
     return kvSet(ctx, bridge.key, JSON.stringify(remembered.slice(0, FEED_REMEMBERED)));
   };
-  // The first run records everything there, ready or not, so nothing already in the feed is posted later as new.
+  // The first run records what's there and ready, so nothing already in the feed is posted later as new. What isn't
+  // ready yet, such as today's daily summary, is left to be posted once it is.
   if (stored === null) {
-    all.forEach((e) => seen.add(e.id));
+    entries.forEach((e) => seen.add(e.id));
     await remember();
     return;
   }
