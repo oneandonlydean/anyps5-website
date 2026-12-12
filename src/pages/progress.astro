@@ -11,6 +11,7 @@ import { formatDate, REPO_URL } from "../lib/site";
 import { getCommits, getCompatHistory, getCoverage, getProgress, getProgressHistory, type Coverage } from "../lib/upstream";
 import { atLeast, gameSeries } from "../lib/compat-history";
 import { weeklyPace } from "../lib/progress-summary";
+import { MODIFIER_ENCODINGS, MODIFIER_MEANING, modifierGroups } from "../lib/modifiers";
 
 const [progress, libraryHistory, coverage, needs, games, compatHistory, commits] = await Promise.all([getProgress(), getProgressHistory(), getCoverage(), getNeeds(), getGames(), getCompatHistory(), getCommits()]);
 const number = new Intl.NumberFormat("en-GB");
@@ -78,6 +79,7 @@ const tiles = GROUPS.map((g) => ({
       return { encoding: row.encoding, forms, decoded, total, missing: forms.flatMap((f) => f.missing.map((name) => ({ form: f.label, name }))) };
     }),
 }));
+const modifiers = coverage?.modifiers ? modifierGroups(coverage.modifiers) : null;
 const throwsSince = coverage && {
   first: coverage.history[0],
   month: before(coverage.history, 30),
@@ -345,6 +347,15 @@ const busiest = fullDays.reduce<(typeof fullDays)[number] | undefined>((best, d)
             </b>
             <span class="muted">image dimensions mapped</span>
           </div>
+          {modifiers && (
+            <div class="card tile">
+              <span class="label">Operand modifiers</span>
+              <b>{percent(modifiers.accepted, modifiers.total)}</b>
+              <span class="muted">
+                {number.format(modifiers.accepted)} of {number.format(modifiers.total)} modifier words decode
+              </span>
+            </div>
+          )}
           <div class="card tile throws">
             <span class="label">Unsupported cases</span>
             <b data-count={coverage.throws.total}>{coverage.throws.total}</b>
@@ -430,6 +441,89 @@ const busiest = fullDays.reduce<(typeof fullDays)[number] | undefined>((best, d)
             />
           </div>
         </div>
+
+        {modifiers && (
+          <div class="card part" id="modifiers">
+            <header class="part-head">
+              <div>
+                <h3>Operand modifiers</h3>
+                <p class="muted">
+                  Every instruction the decoder takes is tried again with each modifier set, one operand and one setting at a time, then with the pairs that interact. A word counts when the decoder takes it. A source scan can't follow this code, so each build compiles upstream's own decoder test,{" "}
+                  <a href={`${REPO_URL}/blob/${coverage.commit}/core/libs/prx/libSceAgcDriver/tests/DecoderModifiers.cpp`}>
+                    <code>agc_decoder_modifiers</code>
+                  </a>
+                  , and runs it. Measured on today's <code>main</code> only, so there is no history yet.
+                </p>
+              </div>
+            </header>
+            <ul class="enc-tiles">
+              {modifiers.groups.map((g) => (
+                <li class:list={["enc-tile", { full: g.accepted === g.total }]} style={`--pct:${(g.accepted / g.total) * 100}`}>
+                  <div class="enc-top">
+                    <span class="ring" role="img" aria-label={`${g.accepted} of ${g.total} modifier words decoded`}>
+                      <span>{Math.floor((g.accepted / g.total) * 100)}%</span>
+                    </span>
+                    <span class="enc-name">
+                      <b class="mono">{g.encoding}</b>
+                      <span class="muted">
+                        {MODIFIER_ENCODINGS[g.encoding] ?? "Other"}, {number.format(g.instructions)} instructions
+                      </span>
+                    </span>
+                  </div>
+                  <ul class="enc-forms">
+                    {g.singles.map((f) => (
+                      <li style={`--fill:${(f.accepted / f.total) * 100}%`} title={MODIFIER_MEANING[f.modifier]}>
+                        <span class="mono name">{f.modifier}</span>
+                        <span class="mini" aria-hidden="true" />
+                        <span class="mono">
+                          {number.format(f.accepted)}/{number.format(f.total)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  {g.pairs.length > 0 && (
+                    <details class="enc-missing pairs">
+                      <summary>
+                        {g.pairs.length} {g.pairs.length === 1 ? "pair" : "pairs"}
+                      </summary>
+                      <ul class="enc-forms">
+                        {g.pairs.map((f) => (
+                          <li style={`--fill:${(f.accepted / f.total) * 100}%`}>
+                            <span class="mono name">{f.modifier}</span>
+                            <span class="mini" aria-hidden="true" />
+                            <span class="mono">
+                              {number.format(f.accepted)}/{number.format(f.total)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                  {g.reasons.length > 0 && (
+                    <details class="enc-missing">
+                      <summary>Why words are refused</summary>
+                      <ul class="reasons">
+                        {g.reasons.slice(0, 8).map((r) => (
+                          <li>
+                            <span>{r.message}</span>
+                            <span class="mono">{number.format(r.count)}</span>
+                          </li>
+                        ))}
+                        {g.reasons.length > 8 && <li class="muted">and {g.reasons.length - 8} more reasons</li>}
+                      </ul>
+                    </details>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {modifiers.reasons[0] && (
+              <p class="note">
+                The most common refusal is <q>{modifiers.reasons[0].message}</q>: {number.format(modifiers.reasons[0].count)} of the{" "}
+                {number.format(modifiers.total - modifiers.accepted)} refused words.
+              </p>
+            )}
+          </div>
+        )}
 
         <div class="card part">
           <header class="part-head">
@@ -615,9 +709,11 @@ const busiest = fullDays.reduce<(typeof fullDays)[number] | undefined>((best, d)
           </p>
         </div>
         <div>
-          <h3>Not measured yet</h3>
+          <h3>Operand modifiers</h3>
           <p class="muted">
-            Whether every operand modifier combination is accepted: VOP3 abs, neg, clamp and omod, op_sel, SDWA byte and word selects, and integer source modifiers inside DPP. Those are decided by code paths a source scan cannot follow; counting them needs a harness that runs the decoder itself.
+            {coverage?.modifiers
+              ? "Whether the decoder takes each modifier (VOP3 abs, neg, clamp, omod and op_sel, VOP3P halves, SDWA byte and word selects, and source modifiers inside DPP) is decided by code a source scan can't follow. Each build compiles upstream's decoder test from the same commit, runs it, and counts the instruction words the decoder takes."
+              : "Not measured at this commit: upstream's decoder test, which the build compiles and runs to count the operand modifiers the decoder takes, couldn't be built."}
           </p>
         </div>
       </div>
@@ -770,7 +866,7 @@ const busiest = fullDays.reduce<(typeof fullDays)[number] | undefined>((best, d)
 
   .tiles {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
     gap: 12px;
   }
   .tile {
@@ -888,6 +984,33 @@ const busiest = fullDays.reduce<(typeof fullDays)[number] | undefined>((best, d)
     color: var(--warn);
     cursor: pointer;
     font-weight: 600;
+  }
+  .enc-forms .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+  }
+  .pairs .enc-forms {
+    margin-top: 6px;
+  }
+  .pairs .enc-forms li {
+    grid-template-columns: 1fr 40px auto;
+  }
+  .reasons {
+    display: grid;
+    gap: 4px;
+    margin: 6px 0 0;
+    padding: 0;
+    list-style: none;
+    color: var(--muted);
+    font-size: 0.72rem;
+    line-height: 1.4;
+  }
+  .reasons li {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
   }
   .enc-missing p {
     margin: 6px 0 0;

@@ -7,6 +7,7 @@ import { generated, writeJson } from "./lib/files";
 import { dailyCommits, headCommit, listTree, prefetch, readTree, syncUpstream } from "./lib/git";
 import { loadIsaXml, parseIsa } from "./lib/isa";
 import { area, errorSites, measure, SCANNED_DIRECTORIES, type Snapshot } from "./lib/coverage";
+import { measureModifiers } from "./lib/modifiers";
 
 const count = <T>(items: T[], test: (item: T) => boolean) => items.reduce((n, item) => n + (test(item) ? 1 : 0), 0);
 
@@ -31,6 +32,8 @@ async function main() {
   const head = await headCommit();
   const headFiles = await readTree(head.commit, SCANNED_DIRECTORIES);
   const now = measure(headFiles, isa);
+  // Operand modifiers are measured by running the decoder, on today's commit only.
+  const modifiers = await measureModifiers(headFiles);
 
   // Fetch every historical file version in one go before measuring the days one by one.
   const days = await dailyCommits();
@@ -57,6 +60,7 @@ async function main() {
     untranslated: now.untranslated,
     formatRows: now.formats,
     descriptors: now.descriptors,
+    modifiers,
     throws: { total: now.throws.length, areas: [...areas].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count), sites: now.throws },
     history,
   });
@@ -65,7 +69,7 @@ async function main() {
 
   const s = summary(now);
   console.log(
-    `coverage: ${s.instructions?.decoded}/${s.instructions?.total} instruction forms, ${s.dpp?.decoded}/${s.dpp?.total} DPP forms, ${s.throws} unsupported throws, ${history.length} days`,
+    `coverage: ${s.instructions?.decoded}/${s.instructions?.total} instruction forms, ${s.dpp?.decoded}/${s.dpp?.total} DPP forms, ${s.throws} unsupported throws, ${modifiers ? `${modifiers.families.length} modifier families` : "modifiers not measured"}, ${history.length} days`,
   );
 }
 

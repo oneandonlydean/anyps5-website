@@ -3,6 +3,7 @@ import type { GameNeeds } from "../data";
 import { LIBRARY_AREAS, libraryArea } from "../library-areas";
 import { code, count, day, header, join, link, percent, table } from "../markdown";
 import { openFunctions, tallyWanted } from "../needs";
+import { MODIFIER_ENCODINGS, MODIFIER_MEANING, modifierGroups } from "../modifiers";
 import { weeklyPace } from "../progress-summary";
 import type { Game } from "../resolve";
 import { REPO_URL } from "../site";
@@ -151,6 +152,8 @@ export function progressText({ progress, libraryHistory, coverage, needs, games,
       const byFile = Object.entries(Object.groupBy(coverage.throws.sites, (s) => s.file)).sort((a, b) => b[1]!.length - a[1]!.length || a[0].localeCompare(b[0]));
       const source = (file: string, line: number) => `${REPO_URL}/blob/${coverage.commit}/core/shader/recompiler/${file}#L${line}`;
       const unhandled = coverage.formatRows.filter((f) => !f.sampled && !f.buffer && !f.host);
+      const modifiers = coverage.modifiers ? modifierGroups(coverage.modifiers) : null;
+      const ratio = (f: { accepted: number; total: number }) => `${count(f.accepted)}/${count(f.total)}`;
       return [
         `## Shader recompiler: translating ${coverage.isa} shaders to Vulkan`,
         `Measured against AMD's machine-readable ${coverage.isa} instruction set, on upstream main at ${coverage.commit.slice(0, 9)} (${day(coverage.date)}).`,
@@ -158,12 +161,23 @@ export function progressText({ progress, libraryHistory, coverage, needs, games,
           `- Instruction forms: ${percent(coverage.instructions.decoded, coverage.instructions.total)}, ${count(coverage.instructions.decoded)} of ${count(coverage.instructions.total)} decode${coverage.instructions.decoded === coverage.instructions.translated ? " and translate" : `; ${count(coverage.instructions.translated)} also translate`}`,
           `- DPP lane-swizzle forms: ${percent(coverage.dpp.decoded, coverage.dpp.total)}, ${coverage.dpp.decoded} of ${coverage.dpp.total} DPP16 and DPP8 forms`,
           `- Image formats: ${coverage.formats.sampled} of ${coverage.formats.total} can be sampled; ${coverage.formats.buffer} as typed buffers; ${coverage.formats.host} map to Vulkan`,
+          modifiers && `- Operand modifiers: ${percent(modifiers.accepted, modifiers.total)}, ${count(modifiers.accepted)} of ${count(modifiers.total)} modifier words decode`,
           `- Image descriptor types handled: ${coverage.descriptors.filter((d) => d.handled).length} of ${coverage.descriptors.length}${coverage.descriptors.some((d) => !d.handled) ? ` (not yet: ${coverage.descriptors.filter((d) => !d.handled).map((d) => d.name).join(", ")})` : ""}`,
           `- Unsupported cases left: ${coverage.throws.total} (${since.first.throws} on ${day(since.first.date)}; ${sign(coverage.throws.total - since.month.throws)} in 30 days). New support often adds these before removing them, so the count can rise before it falls.`,
-        ].join("\n"),
+        ]
+          .filter(Boolean)
+          .join("\n"),
         "### Instructions by encoding",
         table(["Encoding", "What it is", "Decoded", "By form", "Not decoded"], rows),
         coverage.untranslated.length > 0 && `Decoded but not yet translated: ${coverage.untranslated.map(code).join(", ")}`,
+        modifiers && "### Operand modifiers",
+        modifiers &&
+          "Every instruction the decoder takes is tried again with each modifier set, one operand and one setting at a time, then with the pairs that interact; a word counts when the decoder takes it. Measured by compiling and running upstream's decoder test (agc_decoder_modifiers), on today's main only.",
+        modifiers &&
+          table(
+            ["Encoding", "Modifier", "What it does", "Decoded", "Most common refusal"],
+            modifiers.groups.flatMap((g) => [...g.singles, ...g.pairs].map((f) => [`${g.encoding} (${MODIFIER_ENCODINGS[g.encoding] ?? "other"})`, f.modifier, f.pair ? "pair" : MODIFIER_MEANING[f.modifier], ratio(f), f.refusals[0] ? `${f.refusals[0].message} (${count(f.refusals[0].count)})` : null])),
+          ),
         "### Unsupported cases by component",
         table(
           ["Component", "Cases"],
@@ -214,7 +228,9 @@ export function progressText({ progress, libraryHistory, coverage, needs, games,
     [
       `- System libraries: from upstream's own progress report (${REPO_URL}/blob/main/docs/dev/PROGRESS.md). A function counts as implemented unless its body calls the not-implemented stub. No-op bodies are counted as implemented and shown separately.`,
       "- Shader recompiler: each build reads the recompiler's opcode tables, its DPP rules, its translator, its format tables and its error sites straight from upstream source, and compares them with AMD's machine-readable ISA. Earlier days are measured again with the same rules, so the figures stay comparable. If upstream reorganises this code, the build stops instead of publishing wrong numbers.",
-      "- Not measured yet: whether every operand modifier combination is accepted (VOP3 abs, neg, clamp and omod, op_sel, SDWA byte and word selects, and integer source modifiers inside DPP). Those are decided by code paths a source scan cannot follow; counting them needs a harness that runs the decoder itself.",
+      coverage?.modifiers
+        ? "- Operand modifiers: whether the decoder takes each one is decided by code a source scan can't follow, so each build compiles upstream's decoder test from the same commit, runs it, and counts the instruction words the decoder takes."
+        : "- Operand modifiers: not measured at this commit; upstream's decoder test, which the build compiles and runs, couldn't be built.",
       "- What games are waiting on: each game's newest blocker text is matched against every declared function and every error the recompiler and GPU driver can raise.",
     ].join("\n"),
   ]);

@@ -51,6 +51,8 @@ export interface Coverage {
   untranslated: string[];
   formatRows: FormatRow[];
   descriptors: { name: string; handled: boolean }[];
+  /** Operand modifiers the decoder accepts, from running upstream's test; null when it couldn't be built, absent before it was measured. */
+  modifiers?: Modifiers | null;
   history: {
     date: string;
     commit: string;
@@ -59,6 +61,26 @@ export interface Coverage {
     formats: { total: number; sampled: number; buffer: number; host: number } | null;
     throws: number;
   }[];
+}
+
+/** One modifier, or a pair known to interact, tried on every instruction of an encoding that can carry it. */
+export interface ModifierFamily {
+  encoding: string;
+  /** "abs", or "clamp + omod" for a pair. */
+  modifier: string;
+  pair: boolean;
+  /** Instruction words tried: one per instruction, operand and setting. */
+  total: number;
+  accepted: number;
+  /** Why the rest were refused, most words first. */
+  refusals: { message: string; count: number }[];
+}
+
+/** upstream's agc_decoder_modifiers test, summarised by scripts/lib/modifiers.ts. */
+export interface Modifiers {
+  /** The encodings measured, with their instructions and how many decode with no modifier set. */
+  baseline: { encoding: string; format: string; opcodes: number; accepted: number }[];
+  families: ModifierFamily[];
 }
 
 export interface FormatRow {
