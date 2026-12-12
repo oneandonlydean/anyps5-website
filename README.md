@@ -143,7 +143,6 @@ scripts/            data sync, upstream fetch, coverage, validation, deploy scri
 worker/             the Cloudflare Worker: library proxy, sign-in, uploads, moderation and the Discord bot, with its own tests
 data/games/         curated game files
 data/generated/     synced data
-docs/proposals/     the run report brief and the replies with the runtime team
 ```
 
 ## Legal
