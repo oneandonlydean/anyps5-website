@@ -48,7 +48,15 @@ export interface LatestRun {
   recovered: boolean;
   missing: { names: string[]; more: number } | null;
   unsupported: { names: string[]; more: number } | null;
-  perf: { fps: number; low1: number; seconds: number; cap: number | null; resolution: string | null } | null;
+  perf: {
+    fps: number;
+    low1: number;
+    seconds: number;
+    cap: number | null;
+    resolution: string | null;
+    /** Most of the measured time was one frame (src/lib/bench.ts freezeOf); missing from older data. */
+    freeze?: { typicalFps: number; seconds: number } | null;
+  } | null;
   verified: boolean;
   /** What the report says was on screen. */
   shown: string | null;

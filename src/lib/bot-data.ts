@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { strings } from "../i18n";
+import { spanText } from "./bench";
 import { buildLabel, reportBuild, uploadBuild, type BuildData, type Tested } from "./builds";
 import { gameSeries } from "./compat-history";
 import { getBuilds, getGames, getNeeds, getRetest, getScreenshots, getTested, getTrackedGames } from "./data";
@@ -88,7 +89,7 @@ function uploadRun(game: BotGame, upload: Upload, builds: BuildData, first: stri
     recovered: upload.recovered,
     missing: list(upload.missing, upload.truncated.functions),
     unsupported: list(upload.unsupported, upload.truncated.unsupported),
-    perf: p ? { fps: p.fps, low1: p.low1, seconds: p.seconds, cap: p.cap, resolution: p.resolutions[0] ?? null } : null,
+    perf: p ? { fps: p.fps, low1: p.low1, seconds: p.seconds, cap: p.cap, resolution: p.resolutions[0] ?? null, freeze: p.freeze ?? null } : null,
     verified: Boolean(upload.verifiedBy),
     shown: null,
     url: `/compatibility/${game.slug}?report=u${upload.id}`,
@@ -155,7 +156,9 @@ function runFacts(run: AnnouncedRun): RunFact[] {
   const system = [run.os && (OS_NAME[run.os.toLowerCase()] ?? run.os), gpu].filter(Boolean).join(" · ");
   if (system) facts.push({ label: "System", value: system });
   if (run.build) facts.push({ label: "Build", value: [run.build, run.version && `game ${run.version}`].filter(Boolean).join(" · ") });
-  if (run.perf) facts.push({ label: "Performance", value: `${run.perf.fps.toFixed(1)}\u00a0fps average · ${run.perf.low1}\u00a0fps 1%\u00a0low` });
+  const f = run.perf?.freeze;
+  if (f) facts.push({ label: "Performance", value: `${f.typicalFps}\u00a0fps while drawing · froze for ${spanText(f.seconds, "\u00a0")}` });
+  else if (run.perf) facts.push({ label: "Performance", value: `${run.perf.fps.toFixed(1)}\u00a0fps average · ${run.perf.low1}\u00a0fps 1%\u00a0low` });
   const missing = run.missing ? run.missing.names.length + run.missing.more : 0;
   if (missing) facts.push({ label: "Result", value: `${missing} missing function${missing === 1 ? "" : "s"}` });
   else if (run.stop) facts.push({ label: "Result", value: (run.stop.kind === "none" && ENDED[run.stop.reason]) || ENDED[run.stop.reason] || "Stopped" });

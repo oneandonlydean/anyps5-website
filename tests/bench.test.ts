@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { benchRequired, benchStats, checkBench, readBench, validateBench } from "../src/lib/bench";
+import { benchRequired, benchStats, checkBench, freezeOf, readBench, spanText, validateBench } from "../src/lib/bench";
 import type { RunReport } from "../src/lib/run-report";
 import presents from "./fixtures/run-reports/stop-none.json";
 import sample from "./fixtures/run-reports/stop-unsupported-shader.json";
@@ -97,5 +97,32 @@ describe("matching the report", () => {
   it("flags a GPU named differently, and takes the runtime's longer name", () => {
     expect(checkBench(report, { ...fits(), gpu: "NVIDIA GeForce RTX 4080" }).flags[0]).toMatch(/GPU/);
     expect(checkBench(report, { ...fits(), gpu: "AMD Radeon RX 6800 (RADV NAVI21)" }).flags).toEqual([]);
+  });
+});
+
+describe("a run that froze", () => {
+  // The 007 First Light upload (u167): about 4 s at 60 fps and a few half-second hitches around one frame of 272 s.
+  const frozen = () => makeBench(1, () => [...Array(225).fill(16_680), ...Array(6).fill(552_330), 272_214_150]);
+
+  it("is told by its typical rate and the freeze, since its 1% low passes its average", () => {
+    const m = benchStats(frozen()).measured;
+    expect(m.low1).toBeGreaterThan(m.fps);
+    expect(freezeOf(m)).toEqual({ typicalFps: 60, seconds: 272 });
+  });
+
+  it("leaves a run with only short hitches, or a long one in a much longer run, as it is", () => {
+    expect(freezeOf(benchStats(fits()).measured)).toBeNull();
+    // A 10 s load in 20 minutes of play: the average still describes the run.
+    expect(freezeOf({ seconds: 1200, frameMs: { p50: 16.7, p90: 17, p99: 20, p999: 40, max: 10_000 } })).toBeNull();
+    // Half a second is a hitch, however short the run.
+    expect(freezeOf({ seconds: 1.5, frameMs: { p50: 16.7, p90: 17, p99: 20, p999: 500, max: 500 } })).toBeNull();
+  });
+
+  it("spells lengths of time in words", () => {
+    expect(spanText(45.4)).toBe("45 s");
+    expect(spanText(272.2)).toBe("4 min 32 s");
+    expect(spanText(240)).toBe("4 min");
+    expect(spanText(3900)).toBe("1 h 5 min");
+    expect(spanText(60, "\u00a0")).toBe("1\u00a0min");
   });
 });

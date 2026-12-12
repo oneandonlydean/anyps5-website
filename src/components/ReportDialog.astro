@@ -54,7 +54,7 @@ const data = {
 </dialog>
 
 <script>
-  import type { BenchStats } from "../lib/bench";
+  import { freezeOf, spanText, type BenchStats } from "../lib/bench";
   import { runLines, type RunRecipe } from "../lib/recipe";
   import type { RunReport } from "../lib/run-report";
   import type { Report } from "../lib/schema";
@@ -381,19 +381,30 @@ const data = {
       }
       const m = b.measured;
       const mib = b.host.memoryMiB;
+      // One frame took most of the time: the average and 1% low say little, so lead with the freeze.
+      const freeze = freezeOf(m);
+      const rate = freeze
+        ? [
+            stat("While drawing", `${freeze.typicalFps} fps`, "the median frame"),
+            stat("Froze", spanText(freeze.seconds), `one frame, ${Math.round((m.frameMs.max / 1000 / m.seconds) * 100)}% of the ${seconds(m.seconds)} measured`),
+          ]
+        : [
+            stat("Average FPS", m.fps.toFixed(1), `over ${seconds(m.seconds)}${b.includesWarmup ? ", warm-up included" : ""}`),
+            stat("1% low", `${m.low1.toFixed(1)} fps`, `0.1% low ${m.low01.toFixed(1)} fps`),
+          ];
       return el(
         "div",
         {},
         el(
           "div",
           { className: "rd-stats" },
-          stat("Average FPS", m.fps.toFixed(1), `over ${seconds(m.seconds)}${b.includesWarmup ? ", warm-up included" : ""}`),
-          stat("1% low", `${m.low1.toFixed(1)} fps`, `0.1% low ${m.low01.toFixed(1)} fps`),
+          ...rate,
           stat("Frame time", `${m.frameMs.p50} ms`, `median · 1% over ${m.frameMs.p99} ms · longest ${m.frameMs.max} ms`),
           stat("Stutters", number.format(m.stutters), m.stutters ? `${m.stutterSeconds} s lost · twice the median or longer` : "none twice the median or longer"),
         ),
         b.intervals.length > 1 ? fpsChart(b) : null,
         facts([
+          ["Froze", freeze ? `One frame stayed on screen for ${spanText(freeze.seconds)}: the game froze, or sat on a screen that doesn't redraw. Counting it, the average is ${m.fps.toFixed(1)} fps and the 1% low ${m.low1.toFixed(1)} fps${b.includesWarmup ? ", warm-up included" : ""}.` : null],
           ["Capped", m.cap ? `Sits at ${m.cap} fps` : null],
           ["Resolution", b.resolutions.join(", ")],
           ["GPU busy", `${m.gpuBusyPct}% of the time${m.gpuBusyPct < 60 ? ": the GPU waits, so the game is held back elsewhere" : ""}`],
@@ -472,7 +483,12 @@ const data = {
             { className: "rd-stats" },
             stat("Ran for", seconds(r.run.seconds)),
             stat("Frames shown", number.format(r.run.framesPresented)),
-            stat("Measured FPS", detail.bench ? detail.bench.measured.fps.toFixed(1) : "—", detail.bench ? "from the frame times" : "no frame-time file"),
+            ((frozen) =>
+              frozen
+                ? stat("Measured FPS", `${frozen.typicalFps}`, `while drawing; froze for ${spanText(frozen.seconds)}`)
+                : stat("Measured FPS", detail.bench ? detail.bench.measured.fps.toFixed(1) : "—", detail.bench ? "from the frame times" : "no frame-time file"))(
+              detail.bench ? freezeOf(detail.bench.measured) : null,
+            ),
             stat("Exit", EXIT[r.run.exit] ?? r.run.exit, r.run.exitCode !== null ? `code ${r.run.exitCode}` : undefined),
           ),
           timeline(r),

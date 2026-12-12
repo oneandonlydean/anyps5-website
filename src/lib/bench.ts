@@ -68,6 +68,34 @@ export interface FrameStats {
   cap: 30 | 60 | 120 | null;
 }
 
+/**
+ * A run that spent most of its measured time on a single frame: the game froze, or sat on a screen without drawing.
+ * Its average then says little (232 frames over 279 s is 0.8 fps, though all but one ran at 60), and its 1% low can
+ * pass that average, so the views show how fast it ran while it drew and how long the freeze was instead.
+ */
+export interface Freeze {
+  /** The rate of the median frame. */
+  typicalFps: number;
+  /** How long the longest frame stayed on screen. */
+  seconds: number;
+}
+
+/** A freeze is a frame of at least 2 s that took a quarter or more of the measured time. */
+export function freezeOf(m: Pick<FrameStats, "seconds" | "frameMs">): Freeze | null {
+  const longest = m.frameMs.max / 1000;
+  if (longest < 2 || longest < m.seconds / 4 || m.frameMs.p50 <= 0) return null;
+  return { typicalFps: Math.round(1000 / m.frameMs.p50), seconds: Math.round(longest) };
+}
+
+/** A length of time in words: "45 s", "4 min 32 s", "1 h 5 min". */
+export function spanText(seconds: number, space = " "): string {
+  const s = Math.round(seconds);
+  if (s < 60) return `${s}${space}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}${space}min${s % 60 ? ` ${s % 60}${space}s` : ""}`;
+  const m = Math.round((s % 3600) / 60);
+  return `${Math.floor(s / 3600)}${space}h${m ? ` ${m}${space}min` : ""}`;
+}
+
 /** What the site keeps of a benchmark file: the figures, never the frame times. */
 export interface BenchStats {
   version: 1;

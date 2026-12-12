@@ -1,3 +1,4 @@
+import type { Freeze } from "./bench";
 import { stageRank, type StageOrNone } from "./stages";
 
 /** One uploaded run report, as the site Worker exports it (see worker/src/site/reports.ts). Null means unknown. */
@@ -48,6 +49,8 @@ export interface UploadPerf {
   resolutions: string[];
   /** Neither profiled nor built from modified sources: fit to compare with other runs. */
   comparable: boolean;
+  /** Most of the measured time was one frame (src/lib/bench.ts); missing from older exports. */
+  freeze?: Freeze | null;
 }
 
 export interface UploadExport {

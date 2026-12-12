@@ -1,3 +1,4 @@
+import { spanText } from "../bench";
 import { buildLabel, type BuildData, type Tested } from "../builds";
 import type { GameNeeds, Retest } from "../data";
 import { reportRows, type ReportRow } from "../game-rows";
@@ -43,7 +44,7 @@ function uploadDetails(u: UploadSummary): string[] {
   const p = u.perf;
   if (p)
     lines.push(
-      `- Performance: ${p.fps.toFixed(1)} FPS average, ${p.low1.toFixed(1)} FPS 1% low, ${p.p99Ms.toFixed(1)} ms 99th percentile frame, ${count(p.stutters)} stutters over ${Math.round(p.seconds)} s; GPU busy ${Math.round(p.gpuBusyPct)}%${p.cap ? `; capped at ${p.cap} FPS` : ""}${p.resolutions.length ? `; ${p.resolutions.join(", ")}` : ""}${p.comparable ? "" : " (profiled or modified build: not comparable)"}`,
+      `- Performance: ${p.freeze ? `${p.freeze.typicalFps} FPS while drawing, but one frame stayed on screen for ${spanText(p.freeze.seconds)} (a freeze, or a screen that doesn't redraw), so the ${p.fps.toFixed(1)} FPS average and ${p.low1.toFixed(1)} FPS 1% low say little` : `${p.fps.toFixed(1)} FPS average, ${p.low1.toFixed(1)} FPS 1% low`}, ${p.p99Ms.toFixed(1)} ms 99th percentile frame, ${count(p.stutters)} stutters over ${Math.round(p.seconds)} s; GPU busy ${Math.round(p.gpuBusyPct)}%${p.cap ? `; capped at ${p.cap} FPS` : ""}${p.resolutions.length ? `; ${p.resolutions.join(", ")}` : ""}${p.comparable ? "" : " (profiled or modified build: not comparable)"}`,
     );
   return lines;
 }

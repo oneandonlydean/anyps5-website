@@ -1,3 +1,4 @@
+import { spanText } from "../../../src/lib/bench";
 import { librarySlug } from "../../../src/lib/library-slug";
 import { stageRank } from "../../../src/lib/stages";
 import { now, type Env } from "./env";
@@ -88,7 +89,8 @@ export function latestRun(env: Env, run: LatestRun): string {
   if (run.unsupported?.names.length) lines.push(`Unsupported: ${names(run.unsupported)}`);
   if (run.perf) {
     const p = run.perf;
-    lines.push(`${p.fps} fps average · ${p.low1} fps 1% low${p.resolution ? ` · ${p.resolution}` : ""}${p.cap ? ` · capped at ${p.cap}` : ""} · ${Math.round(p.seconds)} s measured`);
+    const rate = p.freeze ? `${p.freeze.typicalFps} fps while drawing · froze for ${spanText(p.freeze.seconds)}` : `${p.fps} fps average · ${p.low1} fps 1% low`;
+    lines.push(`${rate}${p.resolution ? ` · ${p.resolution}` : ""}${p.cap ? ` · capped at ${p.cap}` : ""} · ${Math.round(p.seconds)} s measured`);
   }
   if (run.shown) lines.push(`> ${literal(cut(run.shown.replace(/\s+/g, " "), 300))}`);
   lines.push(run.source === "upload" ? `[Open this run](${link(env, run.url)})` : `[Read the report](${run.url})`);

@@ -85,7 +85,7 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
 </section>
 
 <script>
-  import { benchRequired, benchStats, checkBench, MAX_BENCH_BYTES, readBench } from "../lib/bench";
+  import { benchRequired, benchStats, checkBench, freezeOf, MAX_BENCH_BYTES, readBench, spanText } from "../lib/bench";
   import { checkRecipe, MAX_RECIPE_BYTES, runLines, validateRecipe } from "../lib/recipe";
 
   const root = document.querySelector<HTMLElement>("[data-upload]")!;
@@ -301,8 +301,10 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
     const s = benchStats(read.bench);
     const m = s.measured;
     const minutes = m.seconds >= 90 ? `${Math.round(m.seconds / 60)} min` : `${Math.round(m.seconds)} s`;
+    const freeze = freezeOf(m);
     benchPreview.replaceChildren(
-      el("b", `${m.fps.toFixed(1)} fps measured over ${minutes}`),
+      el("b", freeze ? `${freeze.typicalFps} fps while drawing, but one frame stayed on screen for ${spanText(freeze.seconds)}` : `${m.fps.toFixed(1)} fps measured over ${minutes}`),
+      ...(freeze ? [el("span", "The game froze, or sat on a screen that doesn't redraw. A controller recording lets others see where.", "muted")] : []),
       el("span", `1% low ${m.low1.toFixed(1)} fps · ${m.stutters} stutter${m.stutters === 1 ? "" : "s"} · ${s.resolutions.join(", ")}`, "muted"),
       ...(s.includesWarmup ? [el("span", "Only the first interval, which includes shader compilation. A longer run measures better.", "muted")] : []),
       ...(s.comparable ? [] : [el("span", "Profiled or modified build: shown, but not compared with other runs.", "muted")]),

@@ -212,6 +212,12 @@ it("/game shows a game's stage, last test and blockers, by name, title ID or the
     "> Plays the first level at 30 FPS.",
     "[Read the report](https://github.com/acme/widgets/discussions/8#c1)",
   ]);
+  // A run that sat on one frame for most of its time: the rate while it drew and the freeze, not the average.
+  data.games[1]!.latest = { ...data.games[0]!.latest!, perf: { fps: 0.8, low1: 1.8, seconds: 278.8, cap: 60, resolution: "3840x2160", freeze: { typicalFps: 60, seconds: 272 } } };
+  forgetSiteData();
+  const frozen = (await run("game", { name: "astro-playroom" })).data.embeds[0].fields.find((f: any) => f.name === "Latest run (uploaded)").value;
+  expect(frozen).toContain("60 fps while drawing · froze for 4 min 32 s · 3840x2160 · capped at 60 · 279 s measured");
+  expect(frozen).not.toContain("fps average");
   data.games[1]!.latest = null;
   forgetSiteData();
   expect((await run("game", { name: "astro-playroom" })).data.embeds[0].fields.find((f: any) => f.name === "Last tested").value).toContain("Not yet");

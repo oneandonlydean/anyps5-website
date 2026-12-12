@@ -1,4 +1,4 @@
-import { benchRequired, benchStats, checkBench, MAX_BENCH_BYTES, readBench, type BenchStats } from "../../../src/lib/bench";
+import { benchRequired, benchStats, checkBench, freezeOf, MAX_BENCH_BYTES, readBench, type BenchStats, type Freeze } from "../../../src/lib/bench";
 import { checkRecipe, MAX_RECIPE_BYTES, validateRecipe, type RunRecipe } from "../../../src/lib/recipe";
 import { checkReport, MAX_REPORT_BYTES, SITE_STAGE, validateRunReport, type RunReport, type UpstreamFacts } from "../../../src/lib/run-report";
 import type { Env } from "../bot/env";
@@ -314,6 +314,8 @@ export interface UploadPerf {
   resolutions: string[];
   /** Neither profiled nor built from modified sources: fit to compare with other runs. */
   comparable: boolean;
+  /** Most of the measured time was one frame: the game froze, or sat on a screen without drawing. */
+  freeze: Freeze | null;
 }
 
 type Row = {
@@ -335,7 +337,7 @@ function perf(bench: string | null): UploadPerf | null {
   if (!bench) return null;
   const s = JSON.parse(bench) as BenchStats;
   const m = s.measured;
-  return { fps: m.fps, low1: m.low1, p99Ms: m.frameMs.p99, stutters: m.stutters, seconds: m.seconds, gpuBusyPct: m.gpuBusyPct, cap: m.cap, resolutions: s.resolutions, comparable: s.comparable };
+  return { fps: m.fps, low1: m.low1, p99Ms: m.frameMs.p99, stutters: m.stutters, seconds: m.seconds, gpuBusyPct: m.gpuBusyPct, cap: m.cap, resolutions: s.resolutions, comparable: s.comparable, freeze: freezeOf(m) };
 }
 
 export function summarise(row: Row): UploadSummary {
