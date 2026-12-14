@@ -426,7 +426,7 @@ async function build() {
       name: release.name,
       url: release.url,
       published: release.published,
-      downloads: { linux: asset(/^relinker-v[\d.]+$/), windows: asset(/^relinker-v[\d.]+\.exe$/), librariesLinux: asset(/^prx-linux-.*\.zip$/), librariesWindows: asset(/^prx-windows-.*\.zip$/) },
+      downloads: { linux: asset(/^relinker-v[\d.]+$/), windows: asset(/^relinker-v[\d.]+\.exe$/), librariesLinux: asset(/^prx-linux-v[\d.]+\.zip$/), librariesWindows: asset(/^prx-windows-v[\d.]+\.zip$/) },
     },
     tracked: latest
       ? {

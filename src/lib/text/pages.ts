@@ -50,7 +50,7 @@ export function downloadText(release: Release | null, site: URL | undefined): st
     [
       `- Release notes: ${release.url}`,
       "- Relinker (relinker-v*, .exe for Windows): the command-line converter. Handles any size of game and every option.",
-      "- System libraries (prx-linux-*, prx-windows-*): AnyPS5's libraries, unpacked into libs/ next to the converted game. The web converter adds them for you.",
+      "- System libraries (prx-linux-v*, prx-windows-v*): AnyPS5's libraries, unpacked into libs/ next to the converted game. The web converter adds them for you. The prx-*-unpatched files are the build from before nid_patcher; converted games need the patched ones.",
       `- How to use them: ${textLink(site, "/docs/guide/convert")}`,
     ].join("\n"),
     "## Files",
