@@ -2,6 +2,8 @@ import type { Env } from "./env";
 import {
   addCase,
   Bot,
+  canModerate,
+  canTakeBack,
   caseLine,
   formatDuration,
   guildInfo,
@@ -11,6 +13,7 @@ import {
   parseDuration,
   privately,
   refused,
+  takeBack,
   text,
   topRole,
   value,
@@ -32,7 +35,9 @@ const MAX_TIMEOUT = 28 * 86400;
 /** Discord only bulk-deletes messages younger than 14 days. */
 const BULK_AGE_MS = 14 * 86400_000 - 60_000;
 const LOCKED = P.SEND_MESSAGES | P.SEND_MESSAGES_IN_THREADS | P.CREATE_PUBLIC_THREADS | P.CREATE_PRIVATE_THREADS;
-const WARNINGS_SHOWN = 15;
+/** Cases on a page of /warnings; each active one gets a button, and Discord allows 25 buttons in all. */
+const WARNINGS_PAGE = 8;
+const UPDATE_MESSAGE = 7;
 /** How far back /purge clears a member's messages across the server, unless told otherwise. */
 const PURGE_HOURS = 24;
 
@@ -60,8 +65,10 @@ export async function moderation(env: Env, i: Interaction): Promise<Response> {
       return act(bot, i, guild, caller, name, options);
     case "unban":
       return unban(bot, guild, caller, options);
-    case "warnings":
-      return warnings(env, guild, options);
+    case "warnings": {
+      const view = await warningsView(env, guild, String(value(options, "user") ?? "") || ALL, 0);
+      return privately(view.content, { components: view.components });
+    }
     case "unwarn":
       return unwarn(env, guild, options);
     case "purge":
@@ -138,30 +145,89 @@ async function unban(bot: Bot, guild: string, caller: string, options: Option[])
   return privately(`Unbanned <@${target}> (case ${c.number}).`);
 }
 
-async function warnings(env: Env, guild: string, options: Option[]): Promise<Response> {
-  const target = String(value(options, "user") ?? "");
-  const { results } = await env.DB.prepare("SELECT * FROM cases WHERE guild_id = ? AND user_id = ? ORDER BY number DESC").bind(guild, target).all<Case>();
-  if (!results.length) return privately(`<@${target}> has a clean record.`);
-  const warns = results.filter((c) => c.action === "warn" && c.active).length;
-  const shown = results.slice(0, WARNINGS_SHOWN).map((c) => caseLine(c, env.DISCORD_CLIENT_ID));
-  return privately(
-    [
-      `<@${target}>: **${warns}** active warning${warns === 1 ? "" : "s"}, ${results.length} case${results.length === 1 ? "" : "s"} in all.`,
-      ...shown,
-      ...(results.length > WARNINGS_SHOWN ? [`…and ${results.length - WARNINGS_SHOWN} older.`] : []),
-    ].join("\n"),
-  );
+/** /warnings with no member: every active warning and timeout in the server. */
+const ALL = "all";
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/**
+ * A page of /warnings: one member's whole record, or with ALL every active warning and timeout in the server. Each
+ * warning or timeout that still counts has a Remove button, and older pages are a click away.
+ */
+async function warningsView(env: Env, guild: string, scope: string, page: number, note = ""): Promise<{ content: string; components: unknown[] }> {
+  const everyone = scope === ALL;
+  const where = everyone ? "guild_id = ? AND active = 1 AND action IN ('warn', 'timeout')" : "guild_id = ? AND user_id = ?";
+  const binds = everyone ? [guild] : [guild, scope];
+  const total = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM cases WHERE ${where}`).bind(...binds).first<number>("n")) ?? 0;
+  const pages = Math.max(1, Math.ceil(total / WARNINGS_PAGE));
+  page = Math.min(Math.max(0, page), pages - 1);
+  const { results } = await env.DB.prepare(`SELECT * FROM cases WHERE ${where} ORDER BY number DESC LIMIT ? OFFSET ?`)
+    .bind(...binds, WARNINGS_PAGE, page * WARNINGS_PAGE)
+    .all<Case>();
+
+  let header: string;
+  if (everyone) {
+    header = total ? `**${total}** ${total === 1 ? "warning or timeout still counts" : "warnings and timeouts still count"} toward automod's ladder, newest first.` : "Nobody has a warning or timeout that still counts.";
+  } else if (!total) {
+    header = `<@${scope}> has a clean record.`;
+  } else {
+    const active = (await env.DB.prepare("SELECT COUNT(*) AS n FROM cases WHERE guild_id = ? AND user_id = ? AND active = 1 AND action IN ('warn', 'timeout')").bind(guild, scope).first<number>("n")) ?? 0;
+    header = `<@${scope}>: ${plural(total, "case")}, **${active}** still counting toward automod's ladder.`;
+  }
+  const lines = results.map((c) => caseLine(c, env.DISCORD_CLIENT_ID, everyone));
+  const removable = results.filter(canTakeBack);
+  const footer = [
+    ...(pages > 1 ? [`Page ${page + 1} of ${pages}.`] : []),
+    ...(removable.length ? ["Remove takes one back: it stays on the record but no longer counts toward automod's warning, timeout, ban ladder."] : []),
+  ];
+  const content = [...(note ? [note, ""] : []), header, ...lines, ...(footer.length ? ["", ...footer] : [])].join("\n");
+
+  const buttons = removable.map((c) => ({ type: 2, style: 4, label: `Remove #${c.number}`, custom_id: `warnings:remove:${c.number}:${scope}:${page}` }));
+  const rows: unknown[] = [];
+  for (let n = 0; n < buttons.length; n += 5) rows.push({ type: 1, components: buttons.slice(n, n + 5) });
+  if (pages > 1) {
+    rows.push({
+      type: 1,
+      components: [
+        { type: 2, style: 2, label: "Newer", emoji: { name: "◀️" }, custom_id: `warnings:page:${scope}:${page - 1}`, disabled: page === 0 },
+        { type: 2, style: 2, label: "Older", emoji: { name: "▶️" }, custom_id: `warnings:page:${scope}:${page + 1}`, disabled: page >= pages - 1 },
+      ],
+    });
+  }
+  return { content: content.length > 2000 ? `${content.slice(0, 1999)}…` : content, components: rows };
 }
 
 async function unwarn(env: Env, guild: string, options: Option[]): Promise<Response> {
-  const number = Number(value(options, "case"));
-  const c = await env.DB.prepare("SELECT * FROM cases WHERE guild_id = ? AND number = ?").bind(guild, number).first<Case>();
-  if (!c) return privately(`There's no case ${number}.`);
-  if (c.action !== "warn" && c.action !== "timeout") return privately(`Case ${number} is a ${c.action}; only warnings and timeouts can be taken back.`);
-  if (!c.active) return privately(`Case ${number} was already taken back.`);
-  await env.DB.prepare("UPDATE cases SET active = 0 WHERE guild_id = ? AND number = ?").bind(guild, number).run();
-  const lift = c.action === "timeout" ? " If they're still timed out, `/untimeout` lifts it." : "";
-  return privately(`Took back ${c.action === "warn" ? "warning" : "timeout"} ${number} for <@${c.user_id}>: it no longer counts toward automod's warning, timeout, ban ladder.${lift}`);
+  return privately((await takeBack(env, guild, Number(value(options, "case")))).text);
+}
+
+/**
+ * Buttons: Remove and the page arrows on /warnings, and Take back on a warning or timeout in the moderation log. Only
+ * members who can time out members may use them, whoever can see the message.
+ */
+export async function moderationClick(env: Env, i: Interaction): Promise<Response> {
+  const guild = i.guild_id;
+  if (!guild || !i.member) return privately("Use this in a server.");
+  if (!canModerate(i)) return privately("Only moderators who can time out members can do that.");
+  const [kind, verb, ...rest] = (i.data?.custom_id ?? "").split(":");
+  const update = (data: Record<string, unknown>) => Response.json({ type: UPDATE_MESSAGE, data: { allowed_mentions: { parse: [] }, ...data } });
+
+  if (kind === "warnings" && verb === "page") {
+    const [scope, page] = rest;
+    return update(await warningsView(env, guild, scope!, Number(page)));
+  }
+  if (kind === "warnings" && verb === "remove") {
+    const [number, scope, page] = rest;
+    const done = await takeBack(env, guild, Number(number));
+    return update(await warningsView(env, guild, scope!, Number(page), `${done.ok ? "✅" : "⚠️"} ${done.text}`));
+  }
+  if (kind === "case" && verb === "undo") {
+    const done = await takeBack(env, guild, Number(rest[0]));
+    if (!done.ok) return privately(done.text);
+    const [embed] = i.message?.embeds ?? [];
+    const fields = [...((embed?.fields as unknown[]) ?? []), { name: "Taken back", value: `By <@${i.member.user.id}> <t:${Math.floor(Date.now() / 1000)}:R>: it no longer counts toward the ladder.` }];
+    return update({ embeds: embed ? [{ ...embed, fields, color: 0x80848e }] : [], components: [] });
+  }
+  return privately("Unknown button.");
 }
 
 /**

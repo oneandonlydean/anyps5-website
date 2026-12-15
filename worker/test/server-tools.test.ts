@@ -2,7 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, it } from "vitest";
 import type { Gateway } from "../src/bot/gateway";
-import { getSetting, setSetting } from "../src/bot/guild";
+import { addCase, getSetting, HONEYPOT_REASON, logCase, Bot, setSetting } from "../src/bot/guild";
 import { reactionPanels } from "../src/bot/roles";
 import { interact, json, mockFetch } from "./helpers";
 
@@ -78,13 +78,119 @@ it("/warn, /warnings and /unwarn", async () => {
   );
   await interact(cmd("warn", [o("user", "u1", 6), o("reason", "again")], target([])));
 
-  const listed = (await interact(cmd("warnings", [o("user", "u1", 6)]))).data.content;
-  expect(listed).toContain("**2** active warnings, 2 cases in all.");
-  expect(listed).toContain("**#2** Warned by <@mod>");
+  const listed = (await interact(cmd("warnings", [o("user", "u1", 6)]))).data;
+  expect(listed.content).toContain("<@u1>: 2 cases, **2** still counting toward automod's ladder.");
+  expect(listed.content).toContain("**#2** Warned by <@mod>");
+  expect(listed.components[0].components.map((b: any) => b.custom_id)).toEqual(["warnings:remove:2:u1:0", "warnings:remove:1:u1:0"]);
 
   expect((await interact(cmd("unwarn", [o("case", 1, 4)]))).data.content).toBe("Took back warning 1 for <@u1>: it no longer counts toward automod's warning, timeout, ban ladder.");
-  expect((await interact(cmd("warnings", [o("user", "u1", 6)]))).data.content).toContain("**1** active warning, 2 cases");
+  expect((await interact(cmd("warnings", [o("user", "u1", 6)]))).data.content).toContain("2 cases, **1** still counting");
   expect((await interact(cmd("unwarn", [o("case", 1, 4)]))).data.content).toContain("already taken back");
+});
+
+const click = (custom_id: string, permissions = MODERATE, extra: Record<string, unknown> = {}) =>
+  interact({ type: 3, guild_id: "g1", channel_id: "c1", member: { ...mod, permissions }, data: { custom_id, component_type: 2 }, ...extra });
+
+it("/warnings with no member lists every warning that counts, in pages, with buttons to remove them", async () => {
+  for (let n = 0; n < 9; n++) {
+    await addCase(env, { guild_id: "g1", action: n === 4 ? "kick" : n === 5 ? "timeout" : "warn", user_id: `u${n}`, moderator_id: "app123", reason: `reason ${n}`, duration: n === 5 ? 3600 : null });
+  }
+  const first = (await interact(cmd("warnings"))).data;
+  expect(first.flags).toBe(64);
+  expect(first.content).toContain("**8** warnings and timeouts still count toward automod's ladder, newest first.");
+  expect(first.content).toContain("**#9** <@u8> Warned by automod");
+  expect(first.content).toContain("**#6** <@u5> Timed out for 1 hour by automod");
+  expect(first.content).not.toContain("<@u4>");
+  // Eight to a page: two rows of Remove buttons, then the arrows.
+  expect(first.components.map((r: any) => r.components.length)).toEqual([5, 3]);
+  expect(first.content).not.toContain("Page");
+
+  // A ninth makes two pages.
+  await addCase(env, { guild_id: "g1", action: "warn", user_id: "u9", moderator_id: "mod", reason: null, duration: null });
+  const paged = (await interact(cmd("warnings"))).data;
+  expect(paged.content).toContain("Page 1 of 2.");
+  const arrows = paged.components.at(-1).components;
+  expect(arrows.map((b: any) => [b.custom_id, Boolean(b.disabled)])).toEqual([["warnings:page:all:-1", true], ["warnings:page:all:1", false]]);
+  const second = await click("warnings:page:all:1");
+  expect(second.type).toBe(7);
+  expect(second.data.content).toContain("**#1** <@u0>");
+
+  // Remove takes one back and shows the page again; members who can't moderate can't.
+  expect((await click("warnings:remove:1:all:1", "0")).data.content).toContain("Only moderators");
+  const removed = await click("warnings:remove:1:all:1");
+  expect(removed.data.content).toContain("✅ Took back warning 1 for <@u0>");
+  expect(removed.data.content).toContain("**8** warnings and timeouts still count");
+  expect(removed.data.content).not.toContain("**#1**");
+  expect((await click("warnings:remove:1:all:0")).data.content).toContain("⚠️ Case 1 was already taken back.");
+  expect((await cases()).find((c: any) => c.number === 1).active).toBe(0);
+});
+
+it("a warning in the moderation log has a Take back button", async () => {
+  await setSetting(env, "g1", "logs", { moderation: "modlog" });
+  const calls = mockFetch({ [`POST ${API}/channels/modlog/messages`]: () => json({ id: "logged" }) });
+  const bot = new Bot(env);
+  const warned = await addCase(env, { guild_id: "g1", action: "warn", user_id: "u1", moderator_id: "app123", reason: "Automod (piracy): oops", duration: null });
+  await logCase(bot, warned, { id: "u1", username: "target" });
+  const posted = JSON.parse(calls[0]!.body);
+  expect(posted.components[0].components[0]).toMatchObject({ label: "Take back", custom_id: `case:undo:${warned.number}` });
+  // Kicks and bans can't be taken back, so they get no button.
+  await logCase(bot, await addCase(env, { guild_id: "g1", action: "kick", user_id: "u1", moderator_id: "mod", reason: null, duration: null }), { id: "u1", username: "target" });
+  expect(JSON.parse(calls[1]!.body).components).toBeUndefined();
+
+  const undone = await click(`case:undo:${warned.number}`, MODERATE, { message: { id: "logged", embeds: posted.embeds } });
+  expect(undone.type).toBe(7);
+  expect(undone.data.components).toEqual([]);
+  expect(undone.data.embeds[0].fields.at(-1)).toMatchObject({ name: "Taken back" });
+  expect(undone.data.embeds[0].fields.at(-1).value).toContain("By <@mod>");
+  expect((await cases())[0].active).toBe(0);
+  expect((await click(`case:undo:${warned.number}`)).data.content).toContain("already taken back");
+});
+
+it("/honeypot tells anyone how many it has caught", async () => {
+  const member = { user: { id: "u2", username: "someone" }, roles: [], permissions: "0" };
+  expect((await interact(cmd("honeypot", [], {}, member))).data.content).toBe("This server has no honeypot channel.");
+  await setSetting(env, "g1", "automod", { ...(await getSetting(env, "g1", "automod")), honeypot: { channel: "trap", action: "softban" } });
+  expect((await interact(cmd("honeypot", [], {}, member))).data.content).toBe("🍯 The honeypot <#trap> hasn't caught anyone yet.");
+  for (const user of ["s1", "s2", "s3"]) await addCase(env, { guild_id: "g1", action: "kick", user_id: user, moderator_id: "app123", reason: HONEYPOT_REASON, duration: null });
+  await addCase(env, { guild_id: "g1", action: "kick", user_id: "s4", moderator_id: "mod", reason: "something else", duration: null });
+  const { data } = await interact(cmd("honeypot", [], {}, member));
+  expect(data.content).toMatch(/^🍯 The honeypot <#trap> has caught \*\*3 spam bots and hacked accounts\*\*, 3 in the last 7 days\. The last one <t:\d+:R>\.$/);
+  expect((await interact(sub("automod", "show"))).data.content).toContain("Honeypot: <#trap> (softban), caught 3");
+});
+
+it("/automod show is a panel: pick a filter, then a button sets what it does", async () => {
+  const admin = String(1n << 5n);
+  const shown = (await interact(sub("automod", "show"))).data;
+  const menu = shown.components[0].components[0];
+  expect(menu).toMatchObject({ type: 3, custom_id: "automod:pick" });
+  expect(menu.options.find((x: any) => x.value === "piracy")).toMatchObject({ label: "Piracy", description: expect.stringMatching(/^off: asking for/) });
+
+  const picked = await interact({ type: 3, guild_id: "g1", channel_id: "c1", member: { ...mod, permissions: admin }, data: { custom_id: "automod:pick", component_type: 3, values: ["eta"] } });
+  expect(picked.type).toBe(7);
+  expect(picked.data.content).toContain("**ETA questions** catches");
+  expect(picked.data.components[0].components.map((b: any) => b.label)).toEqual(["Off", "Delete", "Strike", "Answer"]);
+
+  // Moderators who can't manage the server can look but not change it.
+  expect((await click("automod:set:piracy:strike")).data.content).toContain("Only members who can manage the server");
+  const set = await click("automod:set:mentions:strike", admin);
+  expect(set.data.content).toContain("✅ Mass mentions is now **strike at 5 mentions in one message**.");
+  expect(set.data.components[0].components.find((b: any) => b.label === "Strike")).toMatchObject({ disabled: true, style: 1 });
+  expect((await getSetting(env, "g1", "automod")).filters.mentions).toEqual({ action: "strike", limit: 5 });
+  expect((await click("automod:set:piracy:answer", admin)).data.content).toBe("Unknown action.");
+  await click("automod:set:mentions:off", admin);
+  expect((await getSetting(env, "g1", "automod")).filters.mentions).toBeUndefined();
+  expect((await click("automod:back", admin)).data.content).toContain("**Automod**");
+});
+
+it("/automod allow stops words counting", async () => {
+  mockFetch({ [`GET ${API}/channels/`]: () => json([]), "GET https://": () => json({}, 404) });
+  await interact(sub("automod", "filter", [o("filter", "scam"), o("action", "strike")]));
+  const allow = (verb: string, words: string) => interact(cmd("automod", [{ type: 2, name: "allow", options: [{ type: 1, name: verb, options: [o("words", words)] }] }]));
+  expect((await interact(sub("automod", "test", [o("message", "crypto giveaway tonight")]))).data.content).toContain("`/automod allow add`");
+  expect((await allow("add", "Crypto, onlyfans")).data.content).toContain("Automod never counts: `crypto`, `onlyfans`.");
+  expect((await interact(sub("automod", "test", [o("message", "crypto giveaway tonight")]))).data.content).toMatch(/^Not caught/);
+  expect((await allow("remove", "onlyfans")).data.content).toContain("`crypto`.");
+  expect((await getSetting(env, "g1", "automod")).allowed).toEqual(["crypto"]);
 });
 
 it("/timeout needs a duration it can read, up to 28 days", async () => {

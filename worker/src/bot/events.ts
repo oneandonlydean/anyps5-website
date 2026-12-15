@@ -18,6 +18,8 @@ export type Job =
    */
   | { kind: "memberlog"; guild: string; channel: string; user: User; message: Record<string, unknown>; at: number; change: "left" | "updated"; roles?: string[] }
   | { kind: "delete"; channel: string; message: string; reason: string }
+  /** A direct message; nothing happens if they don't accept them. */
+  | { kind: "dm"; user: string; message: Record<string, unknown> }
   | { kind: "role"; guild: string; user: string; role: string; reason: string; remove?: boolean }
   /** Takes a member's reaction off a message: a unique reaction panel's other choice. */
   | { kind: "unreact"; channel: string; message: string; emoji: string; user: string }
@@ -105,8 +107,10 @@ export interface World {
   answered: Map<string, number>;
   /** The reaction role panel posted as this message, if it is one. */
   reactionPanel(message: string): ReactionPanel | undefined;
-  /** Messages automod deleted, so the delete log can say so. */
+  /** Messages automod deleted, with why and what matched, so the delete log can say so. */
   removedByAutomod: Map<string, string>;
+  /** When each member was last sent a copy of a removed message, so a burst sends one. */
+  told: Map<string, number>;
   now(): number;
 }
 
@@ -144,6 +148,13 @@ const CROSSPOST_WINDOW = 60;
 /** ETA answers, at most this often per channel; questions in between are only removed. */
 const ANSWER_EVERY = 180;
 const NEWCOMER_SECONDS = 86400;
+/** A member is sent a copy of a removed message at most this often. */
+const TELL_EVERY = 60;
+/**
+ * Filters whose catches can be a member's honest mistake, so they're told by direct message and given back what they
+ * wrote. Spam, repeats and cross-posts aren't worth a copy.
+ */
+const TELLS = new Set<Filter>(["scam", "piracy", "hidden", "invites", "links", "words", "caps", "mentions"]);
 
 type Recent = { at: number; content: string; channel: string; id: string };
 
@@ -217,7 +228,7 @@ function moderate(world: World, m: MessageEvent, recent: Recent[] | undefined): 
   const enabled = Object.fromEntries(Object.entries(config.filters).map(([k, v]) => [k, { limit: v.limit }]));
   const verdict =
     (recent && fromHistory(config, m, recent, world.now())) ??
-    scan(facts(world, m), { enabled, words: config.words, allowedLinks: config.allowedLinks, rules: world.rules() });
+    scan(facts(world, m), { enabled, words: config.words, allowed: config.allowed, allowedLinks: config.allowedLinks, rules: world.rules() });
   if (verdict) act(world, settings, m, verdict, recent ?? []);
 }
 
@@ -226,14 +237,15 @@ function act(world: World, settings: Settings, m: MessageEvent, verdict: Verdict
   const user = m.author!;
   const action = actionOf(settings.automod.filters[verdict.filter]!);
   const reason = `Automod (${verdict.filter}): ${verdict.why}`;
-  world.removedByAutomod.set(m.id, verdict.why);
+  const logged = `${verdict.why}; matched ${verdict.evidence.map((e) => `“${e}”`).join(", ") || verdict.filter}`;
+  world.removedByAutomod.set(m.id, logged);
   world.enqueue({ kind: "delete", channel: m.channel_id, message: m.id, reason });
   // A hacked account's copies in the other channels go too.
   if (verdict.filter === "crosspost") {
     const content = sameness(m);
     for (const r of recent) {
       if (r.content !== content || r.id === m.id) continue;
-      world.removedByAutomod.set(r.id, verdict.why);
+      world.removedByAutomod.set(r.id, logged);
       world.enqueue({ kind: "delete", channel: r.channel, message: r.id, reason });
     }
   }
@@ -247,6 +259,7 @@ function act(world: World, settings: Settings, m: MessageEvent, verdict: Verdict
     }
     return;
   }
+  if (!verdict.severe && TELLS.has(verdict.filter)) tell(world, m, verdict);
   if (action === "delete") {
     world.enqueue({ kind: "post", channel: m.channel_id, message: { content: `<@${user.id}>, your message was removed: ${verdict.why}.`, allowed_mentions: { users: [user.id] } }, expires: NOTICE_SECONDS });
     return;
@@ -263,6 +276,26 @@ function act(world: World, settings: Settings, m: MessageEvent, verdict: Verdict
     severe: verdict.severe,
     rules: settings.automod.rulesChannel ?? state?.rulesChannel ?? null,
     minutes: settings.automod.timeoutMinutes,
+  });
+}
+
+/**
+ * Sends a member what automod removed and why, so they can fix it and post it again rather than lose it, and know
+ * to ask a moderator if automod got it wrong.
+ */
+function tell(world: World, m: MessageEvent, verdict: Verdict): void {
+  const key = `${m.guild_id}:${m.author!.id}`;
+  if (world.now() - (world.told.get(key) ?? -Infinity) < TELL_EVERY) return;
+  world.told.set(key, world.now());
+  const server = world.guild(m.guild_id!)?.name ?? "the server";
+  const content = textOf(m);
+  world.enqueue({
+    kind: "dm",
+    user: m.author!.id,
+    message: {
+      content: `Your message in <#${m.channel_id}> (**${server}**) was removed by automod: ${verdict.why}.\nIf you think it got this wrong, ask a moderator. Here's what you wrote, so you can change it and post it again:`,
+      ...(content ? { embeds: [{ description: clip(content, 4000), color: COLORS.delete }] } : {}),
+    },
   });
 }
 

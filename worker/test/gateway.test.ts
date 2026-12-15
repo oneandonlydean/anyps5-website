@@ -56,6 +56,7 @@ function makeWorld(settings: Partial<Settings> = {}) {
     enqueue: (job, delay) => jobs.push({ job, ...(delay ? { delay } : {}) }),
     recent: new Map(),
     removedByAutomod: new Map(),
+    told: new Map(),
     rules: () => NO_RULES,
     etaAnswer: () => "There's no date.",
     answered: new Map(),
@@ -85,20 +86,36 @@ it("automod deletes and notifies, or strikes, and leaves moderators, bots and ig
   handle(world, "MESSAGE_CREATE", message("discord.gg/x", { id: "spam1" }));
   expect(world.jobs).toEqual([
     { job: { kind: "delete", channel: "general", message: "spam1", reason: "Automod (invites): invites to other servers aren't allowed here" } },
+    {
+      job: {
+        kind: "dm",
+        user: "u1",
+        message: {
+          content:
+            "Your message in <#general> (**AnyPS5**) was removed by automod: invites to other servers aren't allowed here.\nIf you think it got this wrong, ask a moderator. Here's what you wrote, so you can change it and post it again:",
+          embeds: [{ description: "discord.gg/x", color: 0xda373c }],
+        },
+      },
+    },
     { job: { kind: "post", channel: "general", message: { content: "<@u1>, your message was removed: invites to other servers aren't allowed here.", allowed_mentions: { users: ["u1"] } }, expires: 8 } },
   ]);
 
+  // A member is sent one copy a minute, so a burst doesn't fill their direct messages.
   world.jobs.length = 0;
   handle(world, "MESSAGE_CREATE", message("Free airdrop, connect your wallet now", { id: "w1" }));
   expect(world.jobs.map((j) => j.job.kind)).toEqual(["delete", "strike"]);
-  expect(world.jobs[1]!.job).toMatchObject({ filter: "scam", severe: false, server: "AnyPS5", rules: "rules", minutes: 1440, channel: "general", user: { id: "u1" } });
+  world.tick(61);
+  world.jobs.length = 0;
+  handle(world, "MESSAGE_CREATE", message("Free airdrop, connect your wallet now", { id: "w2" }));
+  expect(world.jobs.map((j) => j.job.kind)).toEqual(["delete", "dm", "strike"]);
+  expect(world.jobs[2]!.job).toMatchObject({ filter: "scam", severe: false, server: "AnyPS5", rules: "rules", minutes: 1440, channel: "general", user: { id: "u1" } });
 });
 
 it("a message edited into spam is caught, and a forwarded one is read too", () => {
   const world = makeWorld({ automod: automod({ scam: { action: "strike" } }) });
   handle(world, "MESSAGE_CREATE", message("hello everyone", { id: "e1" }));
   handle(world, "MESSAGE_UPDATE", { ...message("hello everyone, claim your reward at our presale", { id: "e1" }), edited_timestamp: "2026-01-01" });
-  expect(world.jobs.map((j) => j.job.kind)).toEqual(["delete", "strike"]);
+  expect(world.jobs.map((j) => j.job.kind)).toEqual(["delete", "dm", "strike"]);
 
   world.jobs.length = 0;
   handle(world, "MESSAGE_CREATE", message("", { id: "f1", message_snapshots: [{ message: { content: "seed phrase giveaway, connect wallet" } }] }));
@@ -201,7 +218,7 @@ it("logs edits and deletions with what the message said, and notes automod's del
   world.jobs.length = 0;
   handle(world, "MESSAGE_CREATE", message("discord.gg/x", { id: "a1" }));
   handle(world, "MESSAGE_DELETE", { id: "a1", guild_id: "g1", channel_id: "general" });
-  expect((world.jobs.at(-1)!.job as any).message.embeds[0].description).toContain("deleted in <#general> by automod (invites to other servers aren't allowed here)");
+  expect((world.jobs.at(-1)!.job as any).message.embeds[0].description).toContain("deleted in <#general> by automod (invites to other servers aren't allowed here; matched “invite link”)");
 
   world.jobs.length = 0;
   handle(world, "MESSAGE_DELETE", { id: "never-seen", guild_id: "g1", channel_id: "general" });

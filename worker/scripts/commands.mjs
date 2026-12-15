@@ -31,7 +31,7 @@ export const HELP_SECTIONS = [
   ["Games", ["game", "games", "screenshot", "report", "upload", "follow", "unfollow", "following"]],
   ["Progress and news", ["progress", "progressmap", "library", "wanted", "release", "tracked", "recent", "stats"]],
   ["People", ["leaderboard", "profile", "prs"]],
-  ["Help and the server", ["help", "setup", "error", "faq", "rules", "rule", "tag", "votekick"]],
+  ["Help and the server", ["help", "setup", "error", "faq", "rules", "rule", "tag", "votekick", "honeypot"]],
   ["Moderation", ["ban", "unban", "kick", "timeout", "untimeout", "warn", "warnings", "unwarn", "purge", "slowmode", "lock", "unlock"]],
   ["Server setup", ["roles", "tags", "logs", "announce", "welcome", "autorole", "automod", "sticky", "votekicks"]],
 ];
@@ -210,6 +210,7 @@ export const COMMANDS = [
     ...adminOnly,
     ...guildOnly,
   },
+  { name: "honeypot", description: "How many spam bots and hacked accounts the honeypot channel has caught", ...guildOnly },
   // Community votes (votes.ts).
   {
     name: "votekick",
@@ -280,7 +281,13 @@ export const COMMANDS = [
     ...allowed(PERM.moderate),
     ...guildOnly,
   },
-  { name: "warnings", description: "A member's warnings and other cases", options: [member()], ...allowed(PERM.moderate), ...guildOnly },
+  {
+    name: "warnings",
+    description: "Every warning that still counts, with buttons to remove them, or one member's record",
+    options: [opt(T.user, "user", "Only this member's record (leave out for everyone's)")],
+    ...allowed(PERM.moderate),
+    ...guildOnly,
+  },
   { name: "unwarn", description: "Take back a warning or timeout, so it no longer counts", options: [opt(T.int, "case", "The case number, from /warnings", true, { min_value: 1 })], ...allowed(PERM.moderate), ...guildOnly },
   {
     name: "purge",
@@ -530,6 +537,10 @@ export const COMMANDS = [
         subWith("add", "Block words", [opt(T.string, "words", "Comma-separated", true, { max_length: 1000 })]),
         subWith("remove", "Unblock words", [opt(T.string, "words", "Comma-separated", true, { max_length: 1000 })]),
       ]),
+      group("allow", "Words and phrases automod never counts, for ones it keeps getting wrong", [
+        subWith("add", "Stop words counting", [opt(T.string, "words", "Comma-separated, like fpkg, onlyfans", true, { max_length: 1000 })]),
+        subWith("remove", "Count words again", [opt(T.string, "words", "Comma-separated", true, { max_length: 1000 })]),
+      ]),
       group("links", "Sites the links filter allows", [
         subWith("allow", "Allow links to sites", [opt(T.string, "domains", "Like github.com, comma-separated", true, { max_length: 1000 })]),
         subWith("disallow", "Stop allowing sites", [opt(T.string, "domains", "Comma-separated", true, { max_length: 1000 })]),
@@ -552,7 +563,7 @@ export const COMMANDS = [
         }),
       ]),
       subWith("timeout", "How long the ladder's timeout lasts (defaults to 24 hours)", [opt(T.int, "minutes", "Minutes", true, { min_value: 1, max_value: 40320 })]),
-      sub("show", "Every filter and setting"),
+      sub("show", "Every filter and setting, with a menu to change them"),
     ],
     ...adminOnly,
     ...guildOnly,

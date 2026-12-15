@@ -171,7 +171,10 @@ describe("ETA questions", () => {
 describe("the rest", () => {
   it("invites and mass mentions", () => {
     expect(filter("join discord.gg/abc123")).toBe("invites");
-    expect(caught("hi all", { mentions: 6 })).toMatchObject({ filter: "mentions", severe: true });
+    // A member pinging friends gets the warning first; a newcomer, or a link or @everyone with it, skips it.
+    expect(caught("hi all", { mentions: 6 })).toMatchObject({ filter: "mentions", severe: false });
+    expect(caught("hi all", { mentions: 6, newcomer: true })).toMatchObject({ filter: "mentions", severe: true });
+    expect(caught("look https://example.com/x", { mentions: 6 })).toMatchObject({ filter: "mentions", severe: true });
   });
 
   it("custom words match like Discord's, through disguises, even after a negation", () => {
@@ -181,5 +184,53 @@ describe("the rest", () => {
     expect(words("not fortnite")).toBe("words");
     expect(words("so much lag")).toBe("words");
     expect(words("flagged")).toBeUndefined();
+  });
+});
+
+describe("false matches seen on the server", () => {
+  it.each([
+    // A tool's release notes: explaining what a PKG or FPKG is isn't asking for one.
+    `AnyPS5 GUI v1.4.0 is out:
+https://github.com/Lenny4250gh/AnyPS5-GUI
+- **Game archives in the Library:** \`.zip\` / \`.rar\` files that look like PS5 dumps are now listed in the Library when they sit in a dump folder. Covers are loaded on demand: no full extract needed, only the small assets (icon, artwork, menu theme)
+- **Trophy viewer:** new **Trophies...** in the Library to browse names, descriptions, grades and icons, with your unlock state merged in
+- **Artwork and menu theme:** open \`pic0\` and the PS5 menu theme (\`snd0.at9\`) from **Folders...**, and see the artwork as a banner in the game details
+- **Queue pause / resume:** **Pause** lets the current game finish, then holds the queue. **Resume** continues, **Stop** still cancels everything. While paused you can also add, remove or clear games
+- **Per-game conversion settings:** each queue row has its own **Conversion settings** (mode, system, auto unwrap, Intel, Rosetta, keep original, extra arguments). Games that differ get a *custom* tag, and nothing is saved to your global settings
+- **Mixed queues:** convert and unwrap in the same queue
+- **.pkg / .fpkg info:** new **What about .pkg / .fpkg?** button explaining the formats and pointing to pkg-to-anyps5
+- **Loading animation on covers** while archive icons are extracted (respects reduced-motion)
+- **Folders... for dump-only games** works even before conversion
+- Session media cache is cleaned on startup and on close
+- Fixed: archive dumps in dump folders were invisible in the Library
+(Full release notes: https://github.com/Lenny4250gh/AnyPS5-GUI/releases/tag/v1.4.0)`,
+    "no its not, only if you follow what goes on at onlyfans you will you know what scandalous things happen on that platform",
+    "this is basically the same as preying on girls that make an onlyfans the day they turn 18",
+    "what's the difference between a pkg and an fpkg?",
+  ])("leaves %j alone", (text) => expect(caught(text)).toBeUndefined());
+
+  it.each(["fpkg anyone?", "send me the fpkg", "free onlyfans leaks in my bio", "onlyfans 18+ server, join now"])("still catches %j", (text) => expect(caught(text)).toBeDefined());
+
+  it("is stricter with a newcomer's link", () => {
+    expect(filter("my onlyfans https://example.com/x")).toBeUndefined();
+    expect(filter("my onlyfans https://example.com/x", { newcomer: true })).toBe("scam");
+  });
+});
+
+describe("allowed phrases", () => {
+  const read = (content: string, allowed: string[]) =>
+    scan({ content, mentions: 0, everyone: false, newcomer: false }, { enabled: { ...ALL, words: {} }, words: ["*lag*"], allowedLinks: [], allowed, rules })?.filter;
+
+  it("never count, in any disguise, for any filter", () => {
+    expect(read("crypto giveaway today", [])).toBe("scam");
+    expect(read("crypto giveaway today", ["crypto"])).toBeUndefined();
+    expect(read("CRYPTO giveaway today", ["crypto"])).toBeUndefined();
+    expect(read("c r y p t o giveaway today", ["crypto"])).toBeUndefined();
+    expect(read("so much lag", ["*lag*"])).toBeUndefined();
+  });
+
+  it("leave the rest of the message checked", () => {
+    expect(read("crypto airdrop, connect wallet", ["crypto"])).toBe("scam");
+    expect(read("free nitro https://dlscord-nitro.com/claim", ["free nitro"])).toBe("scam");
   });
 });

@@ -1,5 +1,5 @@
 import type { Job } from "./events";
-import { addCase, displayName, formatDuration, logCase, noticeFor, profile, type Bot, type Case, type User } from "./guild";
+import { addCase, displayName, formatDuration, HONEYPOT_REASON, logCase, noticeFor, profile, type Bot, type Case, type User } from "./guild";
 import { HttpError } from "./http";
 import { moveStickyIfBuried } from "./sticky";
 
@@ -42,6 +42,9 @@ export async function runJob(bot: Bot, job: Job): Promise<{ job: Job; delay: num
       check("discord delete", status);
       return [];
     }
+    case "dm":
+      await bot.dm(job.user, job.message);
+      return [];
     case "purge": {
       const [only] = job.messages;
       const status =
@@ -154,8 +157,6 @@ async function strike(bot: Bot, job: Extract<Job, { kind: "strike" }>): Promise<
   await logCase(bot, c, job.user);
   return [];
 }
-
-const HONEYPOT_REASON = "Automod (honeypot): posted in the honeypot channel";
 
 /**
  * Removes whoever posted in the honeypot channel. Nearly always a hacked account, so the default is a softban: banned

@@ -7,6 +7,7 @@ import {
   Bot,
   formatDuration,
   getSetting,
+  HONEYPOT_REASON,
   modal,
   P,
   privately,
@@ -36,19 +37,19 @@ const MAX_WORDS = 200;
 const POWERS = P.ADMINISTRATOR | P.MANAGE_GUILD | P.MANAGE_ROLES | P.MANAGE_CHANNELS | P.BAN_MEMBERS | P.KICK_MEMBERS | P.MANAGE_MESSAGES | P.MODERATE_MEMBERS;
 
 /** What each automod filter catches, what its limit means and its default. */
-export const FILTERS: Record<keyof Automod["filters"], { what: string; limit?: [string, number] }> = {
-  scam: { what: "crypto promotion, fake giveaways and phishing links" },
-  piracy: { what: "asking for or sharing games, PKGs, dumps, keys and firmware" },
-  hidden: { what: "link shorteners, ad-lockers and links hidden in base64" },
-  eta: { what: "\"when will it work?\" questions about PS5 games and GTA 6" },
-  crosspost: { what: "the same message in several channels at once, as hacked accounts post", limit: ["channels within a minute", 3] },
-  invites: { what: "Discord invite links to other servers" },
-  links: { what: "links, except to allowed sites" },
-  mentions: { what: "messages that mention many members or roles", limit: ["mentions in one message", 5] },
-  caps: { what: "messages mostly in capitals", limit: ["percent capitals", 70] },
-  spam: { what: "many messages in a few seconds", limit: ["messages in 5 seconds", 5] },
-  duplicates: { what: "the same message again and again", limit: ["repeats in a row", 3] },
-  words: { what: "blocked words" },
+export const FILTERS: Record<keyof Automod["filters"], { name: string; what: string; limit?: [string, number] }> = {
+  scam: { name: "Scams", what: "crypto promotion, fake giveaways and phishing links" },
+  piracy: { name: "Piracy", what: "asking for or sharing games, PKGs, dumps, keys and firmware" },
+  hidden: { name: "Hidden links", what: "link shorteners, ad-lockers and links hidden in base64" },
+  eta: { name: "ETA questions", what: "\"when will it work?\" questions about PS5 games and GTA 6" },
+  crosspost: { name: "Cross-posts", what: "the same message in several channels at once, as hacked accounts post", limit: ["channels within a minute", 3] },
+  invites: { name: "Invites", what: "Discord invite links to other servers" },
+  links: { name: "Links", what: "links, except to allowed sites" },
+  mentions: { name: "Mass mentions", what: "messages that mention many members or roles", limit: ["mentions in one message", 5] },
+  caps: { name: "Capitals", what: "messages mostly in capitals", limit: ["percent capitals", 70] },
+  spam: { name: "Fast spam", what: "many messages in a few seconds", limit: ["messages in 5 seconds", 5] },
+  duplicates: { name: "Repeats", what: "the same message again and again", limit: ["repeats in a row", 3] },
+  words: { name: "Blocked words", what: "blocked words" },
 };
 
 const ACTIONS: Record<AutomodAction, string> = {
@@ -320,6 +321,17 @@ async function automod(env: Env, i: Interaction, guild: string, group: string | 
     return privately(`${config.words.length} blocked word${config.words.length === 1 ? "" : "s"}.${config.filters.words ? "" : " Turn the filter on with `/automod filter words`."}`);
   }
 
+  if (group === "allow") {
+    const words = list(text(options, "words"));
+    config.allowed = name === "add" ? [...new Set([...config.allowed, ...words])].slice(0, MAX_WORDS) : config.allowed.filter((w) => !words.includes(w));
+    await save(env, guild, "automod", config);
+    return privately(
+      config.allowed.length
+        ? `Automod never counts: ${config.allowed.map((w) => `\`${w}\``).join(", ")}. The rest of a message is still checked, but a request that only these words gave away now gets through, so allow the narrowest phrase that fixes the mistake. Try a message with \`/automod test\`.`
+        : "No allowed phrases.",
+    );
+  }
+
   if (group === "links") {
     const domains = list(text(options, "domains")).map((d) => d.replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, ""));
     config.allowedLinks = name === "allow" ? [...new Set([...config.allowedLinks, ...domains])] : config.allowedLinks.filter((d) => !domains.includes(d));
@@ -383,20 +395,114 @@ async function automod(env: Env, i: Interaction, guild: string, group: string | 
     return privately(`The ladder's timeout now lasts ${formatDuration(minutes * 60)}.`);
   }
 
-  const filters = (Object.keys(FILTERS) as (keyof Automod["filters"])[]).map((f) => {
-    const on = config.filters[f];
-    return `- **${f}**: ${on ? `${actionOf(on)}${on.limit ? ` at ${on.limit} ${FILTERS[f].limit![0]}` : ""}` : "off"}`;
-  });
+  const panel = await automodPanel(env, guild, config);
+  return privately(panel.content, { components: panel.components });
+}
+
+// The /automod show panel: every setting, with a menu to pick a filter and buttons to choose what it does.
+
+type FilterKey = keyof Automod["filters"];
+const UPDATE_MESSAGE = 7;
+const ACTION_LABELS: Record<AutomodAction | "off", string> = { off: "Off", delete: "Delete", strike: "Strike", answer: "Answer" };
+const state = (config: Automod, f: FilterKey) => {
+  const on = config.filters[f];
+  return on ? `${actionOf(on)}${on.limit ? ` at ${on.limit} ${FILTERS[f].limit![0]}` : ""}` : "off";
+};
+
+/** How often the honeypot caught someone: all told, in the last week, and when last. */
+export async function honeypotCatches(env: Env, guild: string): Promise<{ total: number; week: number; last: number | null }> {
+  const row = await env.DB.prepare(
+    "SELECT COUNT(*) AS total, SUM(created_at >= ?) AS week, MAX(created_at) AS last FROM cases WHERE guild_id = ? AND moderator_id = ? AND reason = ?",
+  )
+    .bind(Math.floor(Date.now() / 1000) - 7 * 86400, guild, env.DISCORD_CLIENT_ID, HONEYPOT_REASON)
+    .first<{ total: number; week: number | null; last: number | null }>();
+  return { total: row?.total ?? 0, week: row?.week ?? 0, last: row?.last ?? null };
+}
+
+async function automodPanel(env: Env, guild: string, config: Automod, note = ""): Promise<{ content: string; components: unknown[] }> {
+  const caught = config.honeypot ? await honeypotCatches(env, guild) : undefined;
+  const filters = (Object.keys(FILTERS) as FilterKey[]).map((f) => `- **${FILTERS[f].name}**: ${state(config, f)}`);
+  const content = [
+    ...(note ? [note, ""] : []),
+    "**Automod**",
+    ...filters,
+    `Blocked words: ${config.words.length ? config.words.map((w) => `||${w}||`).join(", ") : "none"}`,
+    `Allowed phrases (never count): ${config.allowed.length ? config.allowed.map((w) => `\`${w}\``).join(", ") : "none"}`,
+    `Allowed sites: ${config.allowedLinks.join(", ") || "none"}`,
+    `Honeypot: ${config.honeypot ? `<#${config.honeypot.channel}> (${config.honeypot.action}), caught ${caught!.total}` : "none"}`,
+    `Ignored: ${[...config.ignoredChannels.map((c) => `<#${c}>`), ...config.ignoredRoles.map((r) => `<@&${r}>`)].join(", ") || "nothing"}`,
+    `Warnings point to ${config.rulesChannel ? `<#${config.rulesChannel}>` : "the server's rules channel"}. The ladder's timeout lasts ${formatDuration(config.timeoutMinutes * 60)}. Members who can manage messages are never checked.`,
+    "",
+    "Pick a filter below to change what it does. Something caught by mistake? `/automod test` shows what matched, and `/automod allow add` stops a phrase counting.",
+  ].join("\n");
+  const options = (Object.keys(FILTERS) as FilterKey[]).map((f) => ({
+    label: FILTERS[f].name,
+    value: f,
+    description: `${state(config, f)}: ${FILTERS[f].what}`.slice(0, 100),
+  }));
+  return { content: content.slice(0, 2000), components: [{ type: 1, components: [{ type: 3, custom_id: "automod:pick", placeholder: "Change a filter…", options }] }] };
+}
+
+function filterPanel(config: Automod, f: FilterKey, note = ""): { content: string; components: unknown[] } {
+  const info = FILTERS[f];
+  const current = config.filters[f] ? actionOf(config.filters[f]!) : "off";
+  const choices: (AutomodAction | "off")[] = f === "eta" ? ["off", "delete", "strike", "answer"] : ["off", "delete", "strike"];
+  const content = [
+    ...(note ? [note, ""] : []),
+    `**${info.name}** catches ${info.what}. Now: **${state(config, f)}**.`,
+    ...choices.filter((c) => c !== "off").map((c) => `- **${ACTION_LABELS[c]}** ${ACTIONS[c as AutomodAction]}`),
+    ...(info.limit ? [`Its limit (${info.limit[0]}) is set with \`/automod filter\`.`] : []),
+    ...(f === "words" ? ["Blocked words are set with `/automod words add`."] : f === "links" ? ["Allowed sites are set with `/automod links allow`."] : []),
+  ].join("\n");
+  const buttons = choices.map((c) => ({
+    type: 2,
+    style: c === current ? 1 : c === "off" ? 4 : 2,
+    label: ACTION_LABELS[c],
+    custom_id: `automod:set:${f}:${c}`,
+    disabled: c === current,
+  }));
+  return { content, components: [{ type: 1, components: buttons }, { type: 1, components: [{ type: 2, style: 2, label: "Back", emoji: { name: "◀️" }, custom_id: "automod:back" }] }] };
+}
+
+/** The panel's menu and buttons. Only members who can manage the server may change automod, whoever sees the panel. */
+export async function automodClick(env: Env, i: Interaction): Promise<Response> {
+  const guild = i.guild_id;
+  if (!guild || !i.member) return privately("Use this in a server.");
+  const perms = BigInt(i.member.permissions ?? "0");
+  if (!(perms & (P.ADMINISTRATOR | P.MANAGE_GUILD))) return privately("Only members who can manage the server can change automod.");
+  const update = (view: { content: string; components: unknown[] }) => Response.json({ type: UPDATE_MESSAGE, data: { allowed_mentions: { parse: [] }, ...view } });
+  const config = await getSetting(env, guild, "automod");
+  const [, verb, filter, action] = (i.data?.custom_id ?? "").split(":");
+
+  if (verb === "pick") {
+    const f = i.data?.values?.[0] as FilterKey;
+    return FILTERS[f] ? update(filterPanel(config, f)) : update(await automodPanel(env, guild, config));
+  }
+  if (verb === "set" && filter && filter in FILTERS && action) {
+    const f = filter as FilterKey;
+    if (action === "off") delete config.filters[f];
+    else if (action in ACTIONS && (action !== "answer" || f === "eta")) {
+      const limit = config.filters[f]?.limit ?? FILTERS[f].limit?.[1];
+      config.filters[f] = { action: action as AutomodAction, ...(FILTERS[f].limit ? { limit } : {}) };
+    } else return privately("Unknown action.");
+    await save(env, guild, "automod", config);
+    return update(filterPanel(config, f, `✅ ${FILTERS[f].name} is now **${state(config, f)}**.`));
+  }
+  return update(await automodPanel(env, guild, config));
+}
+
+/** /honeypot, for anyone: how many spam bots and hacked accounts the honeypot channel has caught. */
+export async function honeypotCommand(env: Env, i: Interaction): Promise<Response> {
+  const guild = i.guild_id;
+  if (!guild) return privately("Use this in a server.");
+  const { honeypot } = await getSetting(env, guild, "automod");
+  const { total, week, last } = await honeypotCatches(env, guild);
+  if (!honeypot && !total) return privately("This server has no honeypot channel.");
+  const where = honeypot ? `The honeypot <#${honeypot.channel}>` : "The honeypot";
+  if (!total) return privately(`🍯 ${where} hasn't caught anyone yet.`);
+  const caught = `${total.toLocaleString("en")} spam bot${total === 1 ? "" : "s"} and hacked account${total === 1 ? "" : "s"}`;
   return privately(
-    [
-      "**Automod**",
-      ...filters,
-      `Blocked words: ${config.words.length ? config.words.map((w) => `||${w}||`).join(", ") : "none"}`,
-      `Allowed sites: ${config.allowedLinks.join(", ") || "none"}`,
-      `Honeypot: ${config.honeypot ? `<#${config.honeypot.channel}> (${config.honeypot.action})` : "none"}`,
-      `Ignored: ${[...config.ignoredChannels.map((c) => `<#${c}>`), ...config.ignoredRoles.map((r) => `<@&${r}>`)].join(", ") || "nothing"}`,
-      `Warnings point to ${config.rulesChannel ? `<#${config.rulesChannel}>` : "the server's rules channel"}. The ladder's timeout lasts ${formatDuration(config.timeoutMinutes * 60)}. Members who can manage messages are never checked.`,
-    ].join("\n"),
+    `🍯 ${where} has caught **${caught}**${honeypot ? "" : " (it's off now)"}, ${week} in the last 7 days. The last one <t:${last}:R>.`,
   );
 }
 
@@ -422,13 +528,21 @@ async function tryMessage(env: Env, guild: string, config: Automod, message: str
   const bot = new Bot(env);
   const { text: rules, games } = await serverRules(env, bot, config.rulesChannel ? [config.rulesChannel] : []);
   const read = (enabled: Partial<Record<Filter, { limit?: number }>>) =>
-    scan({ content: message, mentions: 0, everyone: /@(?:everyone|here)\b/.test(message), newcomer: false }, { enabled, words: config.words, allowedLinks: config.allowedLinks, rules: indexRules(rules, games) });
+    scan(
+      { content: message, mentions: 0, everyone: /@(?:everyone|here)\b/.test(message), newcomer: false },
+      { enabled, words: config.words, allowed: config.allowed, allowedLinks: config.allowedLinks, rules: indexRules(rules, games) },
+    );
   const on = Object.fromEntries(Object.entries(config.filters).map(([k, v]) => [k, { limit: v.limit }]));
   const verdict = read(on);
   if (verdict) {
     const action = actionOf(config.filters[verdict.filter]!);
     const outcome = action === "strike" ? (verdict.severe ? "a strike that skips the warning (straight to a timeout)" : "a strike") : action === "answer" ? "the ETA answer" : "a short notice";
-    return `Caught by **${verdict.filter}**: ${verdict.why}.\nMatched: ${verdict.evidence.join(", ")}.\nThe message would be deleted, with ${outcome}.`;
+    return [
+      `Caught by **${verdict.filter}**: ${verdict.why}.`,
+      `Matched: ${verdict.evidence.join(", ")}.`,
+      `The message would be deleted, with ${outcome}.`,
+      "If that's a mistake, `/automod allow add` stops a word or phrase counting.",
+    ].join("\n");
   }
   const all = Object.fromEntries((Object.keys(FILTERS) as Filter[]).filter((f) => !["links", "caps", "words"].includes(f)).map((f) => [f, {}]));
   const off = read(all);

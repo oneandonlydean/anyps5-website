@@ -73,7 +73,7 @@ export interface Interaction {
   channel_id?: string;
   member?: Member & { user: User };
   user?: User;
-  message?: { id: string };
+  message?: { id: string; embeds?: Record<string, unknown>[] };
   data?: {
     name?: string;
     custom_id?: string;
@@ -243,6 +243,8 @@ export const actionOf = (f: AutomodFilter): AutomodAction => (f.action === "dele
 export interface Automod {
   filters: Partial<Record<Filter, AutomodFilter>>;
   words: string[];
+  /** Phrases that never count toward any filter, for words automod keeps getting wrong in this server. */
+  allowed: string[];
   allowedLinks: string[];
   ignoredChannels: string[];
   ignoredRoles: string[];
@@ -287,7 +289,7 @@ export const DEFAULTS: Settings = {
   pings: {},
   welcome: {},
   autoroles: [],
-  automod: { filters: {}, words: [], allowedLinks: [], ignoredChannels: [], ignoredRoles: [], timeoutMinutes: 1440 },
+  automod: { filters: {}, words: [], allowed: [], allowedLinks: [], ignoredChannels: [], ignoredRoles: [], timeoutMinutes: 1440 },
   votes: { enabled: false, needed: 5, channels: [] },
 };
 
@@ -406,9 +408,37 @@ export async function nameOf(bot: Bot, id: string): Promise<string | null> {
   return null;
 }
 
-/** A case as a line, for /warnings. */
-export const caseLine = (c: Case, botId: string) =>
-  `**#${c.number}** ${VERB[c.action][0]}${c.duration ? ` for ${formatDuration(c.duration)}` : ""} by ${moderator(c.moderator_id, botId)} <t:${c.created_at}:R>${c.active ? "" : " (taken back)"}: ${c.reason ?? "no reason given"}`;
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/** A case as a line, for /warnings: with whose case it is when listing everyone's. */
+export const caseLine = (c: Case, botId: string, withMember = false) =>
+  `**#${c.number}**${withMember ? ` <@${c.user_id}>` : ""} ${VERB[c.action][0]}${c.duration ? ` for ${formatDuration(c.duration)}` : ""} by ${moderator(c.moderator_id, botId)} <t:${c.created_at}:R>${c.active ? "" : " (taken back)"}: ${clip(c.reason ?? "no reason given", 100)}`;
+
+/** Warnings and timeouts count toward automod's ladder until taken back. */
+export const canTakeBack = (c: Pick<Case, "action" | "active">) => Boolean(c.active) && (c.action === "warn" || c.action === "timeout");
+
+/**
+ * Takes back a warning or timeout so it no longer counts toward automod's ladder; the case stays on the record. What
+ * happened, in words for the moderator.
+ */
+export async function takeBack(env: Env, guild: string, number: number): Promise<{ ok: boolean; text: string }> {
+  const c = await env.DB.prepare("SELECT * FROM cases WHERE guild_id = ? AND number = ?").bind(guild, number).first<Case>();
+  if (!c) return { ok: false, text: `There's no case ${number}.` };
+  if (c.action !== "warn" && c.action !== "timeout") return { ok: false, text: `Case ${number} is a ${c.action}; only warnings and timeouts can be taken back.` };
+  if (!c.active) return { ok: false, text: `Case ${number} was already taken back.` };
+  await env.DB.prepare("UPDATE cases SET active = 0 WHERE guild_id = ? AND number = ?").bind(guild, number).run();
+  const lift = c.action === "timeout" ? " If they're still timed out, `/untimeout` lifts it." : "";
+  return { ok: true, text: `Took back ${c.action === "warn" ? "warning" : "timeout"} ${number} for <@${c.user_id}>: it no longer counts toward automod's warning, timeout, ban ladder.${lift}` };
+}
+
+/** Whether whoever clicked a button may moderate members, going by the permissions Discord sent with the click. */
+export const canModerate = (i: Interaction) => {
+  const perms = BigInt(i.member?.permissions ?? "0");
+  return Boolean(perms & (P.ADMINISTRATOR | P.MODERATE_MEMBERS));
+};
+
+/** The reason on every honeypot case, which /honeypot counts. */
+export const HONEYPOT_REASON = "Automod (honeypot): posted in the honeypot channel";
 
 /** Posts a case to the server's moderation log, if it has one. */
 export async function logCase(bot: Bot, c: Case, user?: User, extra: { name: string; value: string }[] = []): Promise<void> {
@@ -432,6 +462,8 @@ export async function logCase(bot: Bot, c: Case, user?: User, extra: { name: str
         timestamp: new Date(c.created_at * 1000).toISOString(),
       },
     ],
+    // Moderators can take back a warning or timeout from the log, when automod (or anyone) got it wrong.
+    ...(canTakeBack(c) ? { components: [{ type: 1, components: [{ type: 2, style: 2, label: "Take back", emoji: { name: "↩️" }, custom_id: `case:undo:${c.number}` }] }] } : {}),
   });
   if ("status" in posted) log("moderation_log_failed", { guild: c.guild_id, status: posted.status });
 }

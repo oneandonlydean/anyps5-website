@@ -89,6 +89,7 @@ Every command answers only the person who ran it, except `/faq`, `/rules` and `/
 | `/rule <number>` | One server rule, to point someone at it | Everyone |
 | `/tag <name>` | Post a saved reply | Everyone |
 | `/votekick <user> <action> <reason>` | Start a vote to ban or silence someone, for when no moderator is around | Everyone |
+| `/honeypot` | How many spam bots and hacked accounts the honeypot channel has caught | Everyone |
 | **Moderation** | | |
 | `/ban <user> [reason] [delete_messages]` | Ban a member, or anyone by ID | Ban Members |
 | `/unban <user> [reason]` | Lift a ban | Ban Members |
@@ -96,7 +97,7 @@ Every command answers only the person who ran it, except `/faq`, `/rules` and `/
 | `/timeout <user> <duration> [reason]` | Stop a member from talking for a while | Timeout Members |
 | `/untimeout <user> [reason]` | End a member's timeout early | Timeout Members |
 | `/warn <user> <reason>` | Warn a member; it's kept as a case | Timeout Members |
-| `/warnings <user>` | A member's warnings and other cases | Timeout Members |
+| `/warnings [user]` | Every warning that still counts, with buttons to remove them, or one member's record | Timeout Members |
 | `/unwarn <case>` | Take back a warning or timeout, so it no longer counts | Timeout Members |
 | `/purge [count] [user] [within]` | Delete this channel's latest messages, or one member's across the server | Manage Messages |
 | `/slowmode <seconds> [channel]` | How long members wait between messages | Manage Channels |
@@ -109,7 +110,7 @@ Every command answers only the person who ran it, except `/faq`, `/rules` and `/
 | `/announce set\|off\|ping\|show` | Where the bot posts merges, releases, game news and summaries, and the role each one pings | Admins |
 | `/welcome join\|leave\|off\|show` | Messages for members joining and leaving | Admins |
 | `/autorole add\|remove\|list` | Roles every new member gets | Admins |
-| `/automod filter\|words\|links\|ignore\|setup\|rules\|test\|honeypot\|timeout\|show` | Catch spam, links, invites and blocked words | Admins |
+| `/automod filter\|words\|allow\|links\|ignore\|setup\|rules\|test\|honeypot\|timeout\|show` | Catch spam, links, invites and blocked words | Admins |
 | `/sticky set\|remove\|pause\|resume\|list` | Keep a message at the bottom of this channel | Admins |
 | `/votekicks on\|off\|channel\|show` | Community votes to ban or silence members | Admins |
 

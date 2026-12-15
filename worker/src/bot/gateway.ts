@@ -65,6 +65,7 @@ export class Gateway extends DurableObject<Env> implements World {
   answered = new Map<string, number>();
   stickyQueued = new Map<string, number>();
   removedByAutomod = new Map<string, string>();
+  told = new Map<string, number>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);

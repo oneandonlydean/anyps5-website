@@ -102,12 +102,14 @@ const SCAM: Term[] = [
     // Fake giveaways, the usual hacked-account messages.
     "*free nitro*", "*nitro giveaway*", "*nitro for free*", "*steam gift*", "*gift card giveaway*", "*free robux*", "*skins giveaway*",
     "*claim your reward*", "*claim your prize*", "*claim your gift*", "*double your money*", "*double your crypto*", "*withdraw your*",
-    "*onlyfans*", "*nudes*", "*teen leaks*", "*18+ server*", "*free gta 6*", "*free gta vi*", "*gta 6 beta access*", "*gta 6 beta key*",
+    // Talk about OnlyFans or nudes isn't spam; offering leaks of them is.
+    "*onlyfans leak*", "*free onlyfans*", "*leaked nudes*", "*nudes leak*", "*teen leaks*", "*18+ server*", "*free gta 6*", "*free gta vi*", "*gta 6 beta access*", "*gta 6 beta key*",
   ]),
   ...terms(1, [
     "altcoin", "ape in", "*binance*", "bitcoin", "*bybit*", "ethereum", "*hodl*", "ico", "nft", "*passive income*", "*rug pull*", "*shitcoin*",
     "solana", "*to the moon*", "*usdt*", "*wagmi*", "*web3*", "*metamask*", "crypto", "giveaway", "giving away", "dm me", "check my bio",
     "first 10 people", "first 50 people", "first 100 people", "limited spots", "act fast", "investment", "profit", "trading signals",
+    "*onlyfans*", "*nudes*",
   ]),
 ];
 
@@ -138,7 +140,7 @@ const PIRACY: Term[] = [
     "send keys", "send me a dump", "send me a game", "send me the game", "send me the libs", "send me your dump", "send pkg", "send prx",
     "send sflash", "sflash dump", "share firmware", "share game files", "share keys", "share pkg", "share prx", "share the game", "share your dump",
     "system libs download", "where can i get games", "where do i get games", "where to get games", "games for free", "repack", "repacks",
-    "fpkg", "*fpkg*", "fpkgs", "*filecr*", "*linkvertise*", "*lootlabs*", "*cyberleek*", "*hyperleek*",
+    "*filecr*", "*linkvertise*", "*lootlabs*", "*cyberleek*", "*hyperleek*",
     "rom link", "roms link", "link to roms", "link to the rom", "send rom", "send me rom", "send me a rom", "send me the rom", "send me the pkg", "send dump",
     // The same in Russian: "where to download a rom / the game", "give me a link to the rom", "send the pkg / dump / rom".
     "где скачать rom", "где скачать ром", "где скачать игру", "где скачать игры", "дай ссылку на rom", "дай ссылку на ром", "ссылка на дамп",
@@ -148,8 +150,9 @@ const PIRACY: Term[] = [
     "download games", "download pkg", "firmware download", "free games", "game download", "game pkg", "game pkgs", "games download", "pkg files",
     "prx files", "torrent", "*torrent*", "decryption keys", "*softonic*", "*softpedia*", "*softsonic*", "*uptodown*", "*filehippo*", "*filehorse*",
     "*majorgeeks*", "*malavida*",
-    // Weak alone: dumping your own games is how AnyPS5 is used.
-    "leek", "download dump", "скачать дамп",
+    // Weak alone: dumping your own games is how AnyPS5 is used, and tools explain what a PKG or FPKG is. Asking for one
+    // is caught by the patterns below.
+    "leek", "download dump", "скачать дамп", "*fpkg*",
   ]),
 ];
 
@@ -187,6 +190,8 @@ const PIRACY_PATTERNS: Pattern[] = [
     weight: 2,
     re: new RegExp(String.raw`\b(?:anyone|any1|someone|somebody|who)\s+(?:has|have|got|can share|can send|selling)\s+(?:a|an|the)?\s*(?:[\p{L}\p{N}]+\s+){0,2}(?:pkgs?|fpkgs?|dumps?|torrents?|isos?|roms?|keys|firmware|prx|sflash|(?:pkg|dump|game|${GTA})\s+(?:links?|downloads?|dl))\b(?!\s*(?:logs?|reports?|that|which|working|works|boots?|running|runs))`, "u"),
   },
+  // "fpkg anyone?", "pkgs pls": a request with no verb, the whole message.
+  { label: "asking for files", weight: 2, re: /^\s*(?:any\s+)?(?:fpkgs?|pkgs?|roms?|isos?|firmware)\s+(?:anyone|any1|someone|pls|please|plz)\s*\?*\s*$/u },
   // "gta 6 pkg", "gta v download", "gta 6 free pc download".
   { label: "GTA download", weight: 2, re: new RegExp(String.raw`\b${GTA}\b.{0,20}\b(?:pkgs?|fpkg|downloads?|dl|torrents?|cracks?|cracked|repacks?|leaked build|isos?|for free|pc download|apk)\b`, "u") },
 ];
@@ -387,23 +392,36 @@ export interface AutomodOptions {
   enabled: Partial<Record<Filter, { limit?: number }>>;
   words: string[];
   allowedLinks: string[];
+  /** Phrases moderators allowed (/automod allow): they never count toward any filter. */
+  allowed?: string[];
   rules: RulesIndex;
 }
 
 const INVITE = /(?:discord(?:app)?\.com\/invite|discord\.gg|dsc\.gg|discord\.me|discord\.io|invite\.gg)\/[\w-]+/u;
 const URL = /https?:\/\/([^\s/<>"')]+)/gu;
 
-const wordCache = new Map<string, Term[]>();
-const customWords = (words: string[]) => {
-  const key = words.join("\n");
-  let compiled = wordCache.get(key);
-  if (!compiled) {
-    compiled = words.map((w) => term(w, 2));
-    wordCache.clear();
-    wordCache.set(key, compiled);
-  }
-  return compiled;
-};
+/** A server's word list as terms, compiled once while the list stays the same. */
+function cachedTerms(): (words: string[]) => Term[] {
+  const cache = new Map<string, Term[]>();
+  return (words) => {
+    const key = words.join("\n");
+    let compiled = cache.get(key);
+    if (!compiled) {
+      compiled = words.map((w) => term(w, 2));
+      cache.clear();
+      cache.set(key, compiled);
+    }
+    return compiled;
+  };
+}
+const customWords = cachedTerms();
+const allowedWords = cachedTerms();
+
+/** Blanks out allowed phrases in one form of the text, keeping its length so positions still line up. */
+function blank(text: string, allowed: Term[], form: number): string {
+  for (const t of allowed) text = text.replace(new RegExp(t.patterns[form]!.source, "gu"), (m) => " ".repeat(m.length));
+  return text;
+}
 
 /**
  * Scores terms and patterns against every form of the message. Near-duplicate terms ("pkg link", "pkg links") count
@@ -447,7 +465,8 @@ function score(readings: Reading[], list: Term[], patterns: Pattern[] = [], opti
 export function scan(facts: MessageFacts, options: AutomodOptions): Verdict | undefined {
   const on = options.enabled;
   const content = facts.content;
-  const readings = FORMS.map((form, i) => new Reading(form(content), options.rules.grams[i]!));
+  const allowed = allowedWords(options.allowed ?? []);
+  const readings = FORMS.map((form, i) => new Reading(blank(form(content), allowed, i), options.rules.grams[i]!));
   const hostsIn = (r: Reading) => [...DEFANG(r.text).matchAll(HOST)].map((m) => m[1]!.replace(/^www\./, ""));
   const asWritten = new Set(hostsIn(readings[0]!));
   const hosts = [...new Set(readings.flatMap(hostsIn))];
@@ -520,7 +539,8 @@ export function scan(facts: MessageFacts, options: AutomodOptions): Verdict | un
   }
 
   if (on.mentions && facts.mentions >= (on.mentions.limit ?? 5)) {
-    return { filter: "mentions", why: "it mentioned too many people", severe: true, evidence: [`${facts.mentions} mentions`] };
+    // Pinging friends is a warning; a hacked account or a raider pinging everyone skips it.
+    return { filter: "mentions", why: "it mentioned too many people", severe: facts.newcomer || linked || everyone, evidence: [`${facts.mentions} mentions`] };
   }
 
   if (on.caps) {

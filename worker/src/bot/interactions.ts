@@ -6,9 +6,9 @@ import type { Env, User } from "./env";
 import type { Interaction as GuildInteraction } from "./guild";
 import { PUBLIC_REPLIES } from "../../scripts/commands.mjs";
 import { help } from "./help";
-import { MODERATION, moderation } from "./moderation";
+import { MODERATION, moderation, moderationClick } from "./moderation";
 import { rolesClick, rolesCommand, rolesSubmit, suggestPanels } from "./roles";
-import { settingsCommand, settingsSubmit, SETTINGS } from "./settings";
+import { automodClick, honeypotCommand, settingsCommand, settingsSubmit, SETTINGS } from "./settings";
 import { siteData } from "./site-data";
 import { stickyCommand, stickySubmit } from "./sticky";
 import { suggestTags, tag, tagsCommand, tagsSubmit } from "./tags";
@@ -133,6 +133,8 @@ function serverTools(env: Env, i: Interaction): Promise<Response> | undefined {
   if (i.type === MESSAGE_COMPONENT) {
     if (custom.startsWith("role:") || custom.startsWith("rolemenu:")) return rolesClick(env, i);
     if (custom.startsWith("vote:")) return voteClick(env, i);
+    if (custom.startsWith("warnings:") || custom.startsWith("case:")) return moderationClick(env, i);
+    if (custom.startsWith("automod:")) return automodClick(env, i);
     return Promise.resolve(reply({ content: "Unknown button.", flags: EPHEMERAL }));
   }
   if (i.type === AUTOCOMPLETE) {
@@ -145,6 +147,7 @@ function serverTools(env: Env, i: Interaction): Promise<Response> | undefined {
   if (MODERATION.has(name)) return moderation(env, i);
   if (name === "roles") return rolesCommand(env, i);
   if (name === "tag") return tag(env, i);
+  if (name === "honeypot") return honeypotCommand(env, i);
   if (name === "tags") return tagsCommand(env, i);
   if (SETTINGS.has(name)) return settingsCommand(env, i);
   if (VOTE_COMMANDS.has(name)) return voteCommand(env, i);
