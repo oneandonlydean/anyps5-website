@@ -347,6 +347,8 @@ export function formatDuration(seconds: number): string {
   return out.slice(0, 2).join(" ") || "0 seconds";
 }
 
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
 // Moderation cases.
 
 export interface Case {
@@ -359,14 +361,24 @@ export interface Case {
   duration: number | null;
   active: number;
   created_at: number;
+  /** Their name when the case was made; cases from before it was kept don't have it. */
+  user_name?: string | null;
+  /** For automod's cases, the message it removed. */
+  message?: string | null;
 }
 
-export async function addCase(env: Env, c: Pick<Case, "guild_id" | "action" | "user_id" | "moderator_id" | "reason" | "duration">): Promise<Case> {
+/** The most of a removed message a case keeps. */
+const CASE_MESSAGE = 1000;
+
+export async function addCase(
+  env: Env,
+  c: Pick<Case, "guild_id" | "action" | "user_id" | "moderator_id" | "reason" | "duration"> & { user_name?: string | null; message?: string | null },
+): Promise<Case> {
   const row = await env.DB.prepare(
-    `INSERT INTO cases (guild_id, number, action, user_id, moderator_id, reason, duration, created_at)
-     SELECT ?1, COALESCE(MAX(number), 0) + 1, ?2, ?3, ?4, ?5, ?6, ?7 FROM cases WHERE guild_id = ?1 RETURNING *`,
+    `INSERT INTO cases (guild_id, number, action, user_id, moderator_id, reason, duration, created_at, user_name, message)
+     SELECT ?1, COALESCE(MAX(number), 0) + 1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9 FROM cases WHERE guild_id = ?1 RETURNING *`,
   )
-    .bind(c.guild_id, c.action, c.user_id, c.moderator_id, c.reason, c.duration, now())
+    .bind(c.guild_id, c.action, c.user_id, c.moderator_id, c.reason, c.duration, now(), c.user_name ?? null, c.message ? clip(c.message, CASE_MESSAGE) : null)
     .first<Case>();
   return row!;
 }
@@ -408,11 +420,22 @@ export async function nameOf(bot: Bot, id: string): Promise<string | null> {
   return null;
 }
 
-const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
-
-/** A case as a line, for /warnings: with whose case it is when listing everyone's. */
-export const caseLine = (c: Case, botId: string, withMember = false) =>
-  `**#${c.number}**${withMember ? ` <@${c.user_id}>` : ""} ${VERB[c.action][0]}${c.duration ? ` for ${formatDuration(c.duration)}` : ""} by ${moderator(c.moderator_id, botId)} <t:${c.created_at}:R>${c.active ? "" : " (taken back)"}: ${clip(c.reason ?? "no reason given", 100)}`;
+/**
+ * A case for /warnings: its number, whose it is when listing everyone's, what was done, by whom and when; then the
+ * reason, and the message automod removed. Names come from the case, or from `names` (looked up from Discord), so
+ * they read as names even when Discord shows a mention as a bare id.
+ */
+export function caseEntry(c: Case, botId: string, names: Map<string, string>, withMember = false): string {
+  const name = c.user_name ?? names.get(c.user_id);
+  const member = withMember ? ` · ${name ? profile(c.user_id, name) : `<@${c.user_id}>`}` : "";
+  const what = `${VERB[c.action][0]}${c.duration ? ` for ${formatDuration(c.duration)}` : ""} by ${moderator(c.moderator_id, botId, names.get(c.moderator_id))} <t:${c.created_at}:R>`;
+  const said = c.message?.replace(/\s+/g, " ").trim();
+  return [
+    `**#${c.number}**${member} · ${what}${c.active ? "" : " (taken back)"}`,
+    clip(c.reason ?? "No reason given", 150),
+    ...(said ? [`> ${clip(said.replace(/[`]/g, "'"), 200)}`] : []),
+  ].join("\n");
+}
 
 /** Warnings and timeouts count toward automod's ladder until taken back. */
 export const canTakeBack = (c: Pick<Case, "action" | "active">) => Boolean(c.active) && (c.action === "warn" || c.action === "timeout");

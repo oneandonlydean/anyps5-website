@@ -325,6 +325,7 @@ const strikeJob = (severe = false): Job => ({
   severe,
   rules: "rules",
   minutes: 1440,
+  content: "fpkg anyone?",
 });
 /** Moves every case back in time, past the cooldown that makes a burst of messages one strike. */
 const later = () => env.DB.prepare("UPDATE cases SET created_at = created_at - 300").run();
@@ -357,11 +358,13 @@ it("the warning ladder: one public warning, then a 24-hour timeout, then a ban",
   await runJob(new Bot(env), strikeJob());
   expect(said()[2]).toBe("🔨 <@u1> was banned: asking for or sharing games, keys or firmware isn't allowed (rule 1), after a warning and a timeout.");
   expect(JSON.parse(calls.find((c) => c.method === "PUT")!.body)).toEqual({ delete_message_seconds: 3600 });
-  const cases = (await env.DB.prepare("SELECT action, moderator_id FROM cases ORDER BY number").all()).results;
+  // Each case keeps their name and the message that was removed, for /warnings.
+  const cases = (await env.DB.prepare("SELECT action, moderator_id, user_name, message FROM cases ORDER BY number").all()).results;
+  const kept = { moderator_id: "app123", user_name: "member", message: "fpkg anyone?" };
   expect(cases).toEqual([
-    { action: "warn", moderator_id: "app123" },
-    { action: "timeout", moderator_id: "app123" },
-    { action: "ban", moderator_id: "app123" },
+    { action: "warn", ...kept },
+    { action: "timeout", ...kept },
+    { action: "ban", ...kept },
   ]);
   expect(calls.filter((c) => c.url.endsWith("/channels/modlog/messages"))).toHaveLength(3);
 });

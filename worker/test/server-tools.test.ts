@@ -79,8 +79,10 @@ it("/warn, /warnings and /unwarn", async () => {
   await interact(cmd("warn", [o("user", "u1", 6), o("reason", "again")], target([])));
 
   const listed = (await interact(cmd("warnings", [o("user", "u1", 6)]))).data;
-  expect(listed.content).toContain("<@u1>: 2 cases, **2** still counting toward automod's ladder.");
-  expect(listed.content).toContain("**#2** Warned by <@mod>");
+  // The name they had when warned, not a mention Discord may show as a bare id.
+  expect(listed.content).toContain("[target](https://discord.com/users/u1): 2 cases, **2** still counting toward automod's ladder.");
+  expect(listed.embeds[0].description).toContain("**#2** · Warned by <@mod>");
+  expect(listed.embeds[0].description).toContain("again");
   expect(listed.components[0].components.map((b: any) => b.custom_id)).toEqual(["warnings:remove:2:u1:0", "warnings:remove:1:u1:0"]);
 
   expect((await interact(cmd("unwarn", [o("case", 1, 4)]))).data.content).toBe("Took back warning 1 for <@u1>: it no longer counts toward automod's warning, timeout, ban ladder.");
@@ -92,15 +94,28 @@ const click = (custom_id: string, permissions = MODERATE, extra: Record<string, 
   interact({ type: 3, guild_id: "g1", channel_id: "c1", member: { ...mod, permissions }, data: { custom_id, component_type: 2 }, ...extra });
 
 it("/warnings with no member lists every warning that counts, in pages, with buttons to remove them", async () => {
+  // Cases from before names were kept get theirs from Discord; newer ones have the name and the removed message.
+  const lookups = mockFetch({ [`GET ${API}/users/`]: (c) => json({ id: c.url.split("/").pop(), username: `name-${c.url.split("/").pop()}` }) });
   for (let n = 0; n < 9; n++) {
-    await addCase(env, { guild_id: "g1", action: n === 4 ? "kick" : n === 5 ? "timeout" : "warn", user_id: `u${n}`, moderator_id: "app123", reason: `reason ${n}`, duration: n === 5 ? 3600 : null });
+    await addCase(env, {
+      guild_id: "g1",
+      action: n === 4 ? "kick" : n === 5 ? "timeout" : "warn",
+      user_id: `u${n}`,
+      moderator_id: "app123",
+      reason: `reason ${n}`,
+      duration: n === 5 ? 3600 : null,
+      ...(n === 8 ? { user_name: "lenny", message: "AnyPS5 GUI v1.4.0 is out:\n- **.pkg / .fpkg info**" } : {}),
+    });
   }
   const first = (await interact(cmd("warnings"))).data;
   expect(first.flags).toBe(64);
   expect(first.content).toContain("**8** warnings and timeouts still count toward automod's ladder, newest first.");
-  expect(first.content).toContain("**#9** <@u8> Warned by automod");
-  expect(first.content).toContain("**#6** <@u5> Timed out for 1 hour by automod");
-  expect(first.content).not.toContain("<@u4>");
+  const list = first.embeds[0].description as string;
+  expect(list).toContain("**#9** · [lenny](https://discord.com/users/u8) · Warned by automod <t:");
+  expect(list).toContain("reason 8\n> AnyPS5 GUI v1.4.0 is out: - **.pkg / .fpkg info**");
+  expect(list).toContain("**#6** · [name-u5](https://discord.com/users/u5) · Timed out for 1 hour by automod");
+  expect(list).not.toContain("u4");
+  expect(lookups.map((c) => c.url.split("/").pop()).sort()).toEqual(["u0", "u1", "u2", "u3", "u5", "u6", "u7"]);
   // Eight to a page: two rows of Remove buttons, then the arrows.
   expect(first.components.map((r: any) => r.components.length)).toEqual([5, 3]);
   expect(first.content).not.toContain("Page");
@@ -113,14 +128,14 @@ it("/warnings with no member lists every warning that counts, in pages, with but
   expect(arrows.map((b: any) => [b.custom_id, Boolean(b.disabled)])).toEqual([["warnings:page:all:-1", true], ["warnings:page:all:1", false]]);
   const second = await click("warnings:page:all:1");
   expect(second.type).toBe(7);
-  expect(second.data.content).toContain("**#1** <@u0>");
+  expect(second.data.embeds[0].description).toContain("**#1** · [name-u0]");
 
   // Remove takes one back and shows the page again; members who can't moderate can't.
   expect((await click("warnings:remove:1:all:1", "0")).data.content).toContain("Only moderators");
   const removed = await click("warnings:remove:1:all:1");
   expect(removed.data.content).toContain("✅ Took back warning 1 for <@u0>");
   expect(removed.data.content).toContain("**8** warnings and timeouts still count");
-  expect(removed.data.content).not.toContain("**#1**");
+  expect(removed.data.embeds[0].description).not.toContain("**#1**");
   expect((await click("warnings:remove:1:all:0")).data.content).toContain("⚠️ Case 1 was already taken back.");
   expect((await cases()).find((c: any) => c.number === 1).active).toBe(0);
 });

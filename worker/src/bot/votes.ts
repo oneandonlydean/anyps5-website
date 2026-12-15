@@ -290,7 +290,7 @@ async function carryOut(env: Env, v: Vote, c: Count): Promise<void> {
     await env.DB.prepare("UPDATE votes SET result = ? WHERE id = ?").bind(failed, v.id).run();
     return;
   }
-  const kase = await addCase(env, { guild_id: v.guild_id, action: v.action, user_id: v.target_id, moderator_id: VOTE, reason, duration });
+  const kase = await addCase(env, { guild_id: v.guild_id, action: v.action, user_id: v.target_id, moderator_id: VOTE, reason, duration, user_name: v.target_name });
   if (toldFirst === undefined) await bot.dm(v.target_id, notice);
   const done = `Passed (${tally}): **${v.target_name}** is ${VERB[v.action][1]} for ${formatDuration(duration)} (case ${kase.number}).`;
   await env.DB.prepare("UPDATE votes SET result = ?, case_number = ?, lift_at = ? WHERE id = ?")

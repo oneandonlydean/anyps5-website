@@ -4,7 +4,9 @@ import {
   Bot,
   canModerate,
   canTakeBack,
-  caseLine,
+  caseEntry,
+  displayName,
+  nameOf,
   formatDuration,
   guildInfo,
   logCase,
@@ -12,6 +14,7 @@ import {
   P,
   parseDuration,
   privately,
+  profile,
   refused,
   takeBack,
   text,
@@ -67,7 +70,7 @@ export async function moderation(env: Env, i: Interaction): Promise<Response> {
       return unban(bot, guild, caller, options);
     case "warnings": {
       const view = await warningsView(env, guild, String(value(options, "user") ?? "") || ALL, 0);
-      return privately(view.content, { components: view.components });
+      return privately(view.content, { embeds: view.embeds, components: view.components });
     }
     case "unwarn":
       return unwarn(env, guild, options);
@@ -126,7 +129,7 @@ async function act(bot: Bot, i: Interaction, guild: string, caller: string, acti
   }
   if (status >= 300) return privately(refused(status, `${INFINITIVE[action]} ${who}`));
 
-  const c = await addCase(bot.env, { guild_id: guild, action, user_id: target, moderator_id: caller, reason, duration });
+  const c = await addCase(bot.env, { guild_id: guild, action, user_id: target, moderator_id: caller, reason, duration, user_name: user ? displayName(user) : null });
   const told = toldFirst ?? (await bot.dm(target, notice));
   await logCase(bot, c, user);
   return privately(
@@ -153,7 +156,26 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
  * A page of /warnings: one member's whole record, or with ALL every active warning and timeout in the server. Each
  * warning or timeout that still counts has a Remove button, and older pages are a click away.
  */
-async function warningsView(env: Env, guild: string, scope: string, page: number, note = ""): Promise<{ content: string; components: unknown[] }> {
+/**
+ * Names Discord knows for the members and moderators on a page whose cases don't have them, looked up at once: a
+ * mention shows only an id until the reader's Discord has loaded that member.
+ */
+async function lookUpNames(env: Env, cases: Case[], scope: string): Promise<Map<string, string>> {
+  const ids = new Set<string>();
+  for (const c of cases) {
+    if (!c.user_name) ids.add(c.user_id);
+    if (/^\d+$/.test(c.moderator_id) && c.moderator_id !== "0" && c.moderator_id !== env.DISCORD_CLIENT_ID) ids.add(c.moderator_id);
+  }
+  if (scope !== ALL && !cases.some((c) => c.user_name)) ids.add(scope);
+  const bot = new Bot(env);
+  const found = await Promise.all([...ids].map(async (id) => [id, await nameOf(bot, id)] as const));
+  const names = new Map<string, string>();
+  for (const [id, name] of found) if (name) names.set(id, name);
+  for (const c of cases) if (c.user_name) names.set(c.user_id, c.user_name);
+  return names;
+}
+
+async function warningsView(env: Env, guild: string, scope: string, page: number, note = ""): Promise<{ content: string; embeds: unknown[]; components: unknown[] }> {
   const everyone = scope === ALL;
   const where = everyone ? "guild_id = ? AND active = 1 AND action IN ('warn', 'timeout')" : "guild_id = ? AND user_id = ?";
   const binds = everyone ? [guild] : [guild, scope];
@@ -164,22 +186,26 @@ async function warningsView(env: Env, guild: string, scope: string, page: number
     .bind(...binds, WARNINGS_PAGE, page * WARNINGS_PAGE)
     .all<Case>();
 
+  const names = await lookUpNames(env, results, scope);
+  const who = everyone ? "" : names.has(scope) ? profile(scope, names.get(scope)!) : `<@${scope}>`;
   let header: string;
   if (everyone) {
     header = total ? `**${total}** ${total === 1 ? "warning or timeout still counts" : "warnings and timeouts still count"} toward automod's ladder, newest first.` : "Nobody has a warning or timeout that still counts.";
   } else if (!total) {
-    header = `<@${scope}> has a clean record.`;
+    header = `${who} has a clean record.`;
   } else {
     const active = (await env.DB.prepare("SELECT COUNT(*) AS n FROM cases WHERE guild_id = ? AND user_id = ? AND active = 1 AND action IN ('warn', 'timeout')").bind(guild, scope).first<number>("n")) ?? 0;
-    header = `<@${scope}>: ${plural(total, "case")}, **${active}** still counting toward automod's ladder.`;
+    header = `${who}: ${plural(total, "case")}, **${active}** still counting toward automod's ladder.`;
   }
-  const lines = results.map((c) => caseLine(c, env.DISCORD_CLIENT_ID, everyone));
+  const entries = results.map((c) => caseEntry(c, env.DISCORD_CLIENT_ID, names, everyone)).join("\n\n");
   const removable = results.filter(canTakeBack);
   const footer = [
     ...(pages > 1 ? [`Page ${page + 1} of ${pages}.`] : []),
     ...(removable.length ? ["Remove takes one back: it stays on the record but no longer counts toward automod's warning, timeout, ban ladder."] : []),
   ];
-  const content = [...(note ? [note, ""] : []), header, ...lines, ...(footer.length ? ["", ...footer] : [])].join("\n");
+  const content = [...(note ? [note, ""] : []), header, ...(footer.length ? ["", ...footer] : [])].join("\n");
+  // The cases go in an embed, which holds twice what a message does: enough for each one's removed message.
+  const embeds = entries ? [{ description: entries.length > 4096 ? `${entries.slice(0, 4095)}…` : entries, color: 0xf0b232 }] : [];
 
   const buttons = removable.map((c) => ({ type: 2, style: 4, label: `Remove #${c.number}`, custom_id: `warnings:remove:${c.number}:${scope}:${page}` }));
   const rows: unknown[] = [];
@@ -193,7 +219,7 @@ async function warningsView(env: Env, guild: string, scope: string, page: number
       ],
     });
   }
-  return { content: content.length > 2000 ? `${content.slice(0, 1999)}…` : content, components: rows };
+  return { content, embeds, components: rows };
 }
 
 async function unwarn(env: Env, guild: string, options: Option[]): Promise<Response> {

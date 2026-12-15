@@ -37,6 +37,8 @@ export type Job =
       rules: string | null;
       /** How long the timeout lasts. */
       minutes: number;
+      /** What the removed message said, for the case; jobs queued before it was kept don't have it. */
+      content?: string;
     }
   | { kind: "ban"; guild: string; user: User; banned: boolean }
   /** Someone posted in the honeypot channel. */
@@ -276,6 +278,7 @@ function act(world: World, settings: Settings, m: MessageEvent, verdict: Verdict
     severe: verdict.severe,
     rules: settings.automod.rulesChannel ?? state?.rulesChannel ?? null,
     minutes: settings.automod.timeoutMinutes,
+    content: textOf(m),
   });
 }
 

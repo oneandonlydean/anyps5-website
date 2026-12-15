@@ -95,7 +95,7 @@ export async function runJob(bot: Bot, job: Job): Promise<{ job: Job; delay: num
           reason = entry.reason ?? null;
         }
       } else await res.body?.cancel();
-      const c: Case = await addCase(bot.env, { guild_id: job.guild, action, user_id: job.user.id, moderator_id: moderator, reason, duration: null });
+      const c: Case = await addCase(bot.env, { guild_id: job.guild, action, user_id: job.user.id, moderator_id: moderator, reason, duration: null, user_name: displayName(job.user) });
       await logCase(bot, c, job.user);
       return [];
     }
@@ -128,7 +128,7 @@ async function strike(bot: Bot, job: Extract<Job, { kind: "strike" }>): Promise<
   const say = (content: string) => bot.post(job.channel, { content, allowed_mentions: { users: [job.user.id] } });
 
   if (step === "warn") {
-    const c = await addCase(env, { guild_id: job.guild, action: "warn", user_id: job.user.id, moderator_id: env.DISCORD_CLIENT_ID, reason, duration: null });
+    const c = await addCase(env, { guild_id: job.guild, action: "warn", user_id: job.user.id, moderator_id: env.DISCORD_CLIENT_ID, reason, duration: null, user_name: displayName(job.user), message: job.content });
     await say(`⚠️ ${who}, your message was removed: ${job.why}.\nThis is your only warning. Next time is a ${length} timeout, and after that a ban. Please read ${rules}.`);
     await logCase(bot, c, job.user);
     return [];
@@ -139,7 +139,7 @@ async function strike(bot: Bot, job: Extract<Job, { kind: "strike" }>): Promise<
     const status = await bot.status("discord timeout", "PATCH", `/guilds/${job.guild}/members/${job.user.id}`, { communication_disabled_until: until }, reason);
     check("discord timeout", status);
     if (status >= 300) return [];
-    const c = await addCase(env, { guild_id: job.guild, action: "timeout", user_id: job.user.id, moderator_id: env.DISCORD_CLIENT_ID, reason, duration: job.minutes * 60 });
+    const c = await addCase(env, { guild_id: job.guild, action: "timeout", user_id: job.user.id, moderator_id: env.DISCORD_CLIENT_ID, reason, duration: job.minutes * 60, user_name: displayName(job.user), message: job.content });
     const before = warned ? "They had been warned. " : "";
     await say(`🔇 ${who} was timed out for ${length}: ${job.why}. ${before}Next time is a ban. Please read ${rules}.`);
     await bot.dm(job.user.id, { content: `${noticeFor(c, job.server)}\nNext time is a ban.` });
@@ -152,7 +152,7 @@ async function strike(bot: Bot, job: Extract<Job, { kind: "strike" }>): Promise<
   const status = await bot.status("discord ban", "PUT", `/guilds/${job.guild}/bans/${job.user.id}`, { delete_message_seconds: BAN_CLEARS }, reason);
   check("discord ban", status);
   if (status >= 300) return [];
-  const c = await addCase(env, { guild_id: job.guild, action: "ban", user_id: job.user.id, moderator_id: env.DISCORD_CLIENT_ID, reason, duration: null });
+  const c = await addCase(env, { guild_id: job.guild, action: "ban", user_id: job.user.id, moderator_id: env.DISCORD_CLIENT_ID, reason, duration: null, user_name: displayName(job.user), message: job.content });
   await say(`🔨 ${who} was banned: ${job.why}, after ${warned ? "a warning and a timeout" : "a timeout"}.`);
   await logCase(bot, c, job.user);
   return [];
@@ -180,7 +180,7 @@ async function honeypot(bot: Bot, job: Extract<Job, { kind: "honeypot" }>): Prom
   const status = await bot.status("discord ban", "PUT", `/guilds/${job.guild}/bans/${job.user.id}`, { delete_message_seconds: BAN_CLEARS }, HONEYPOT_REASON);
   check("discord ban", status);
   if (status >= 300) return [];
-  const c = await addCase(env, { guild_id: job.guild, action: soft ? "kick" : "ban", user_id: job.user.id, moderator_id: env.DISCORD_CLIENT_ID, reason: HONEYPOT_REASON, duration: null });
+  const c = await addCase(env, { guild_id: job.guild, action: soft ? "kick" : "ban", user_id: job.user.id, moderator_id: env.DISCORD_CLIENT_ID, reason: HONEYPOT_REASON, duration: null, user_name: displayName(job.user) });
   if (soft) await bot.status("discord unban", "DELETE", `/guilds/${job.guild}/bans/${job.user.id}`, undefined, "Automod (honeypot): softban, so they can rejoin");
   await logCase(bot, c, job.user);
   return [];
@@ -234,7 +234,7 @@ async function memberLog(bot: Bot, job: Extract<Job, { kind: "memberlog" }>): Pr
   // After posting, so a retried post never makes the case twice. The bot's own kicks (/kick) are cases already, under
   // the moderator who ran it.
   if (entry?.action_type === AUDIT_KICK && job.change === "left" && entry.user_id !== bot.env.DISCORD_CLIENT_ID) {
-    const c = await addCase(bot.env, { guild_id: job.guild, action: "kick", user_id: job.user.id, moderator_id: entry.user_id, reason: entry.reason ?? null, duration: null });
+    const c = await addCase(bot.env, { guild_id: job.guild, action: "kick", user_id: job.user.id, moderator_id: entry.user_id, reason: entry.reason ?? null, duration: null, user_name: displayName(job.user) });
     await logCase(bot, c, job.user);
   }
   return [];
