@@ -25,6 +25,8 @@ const en = {
     skip: "Skip to content",
   },
   footer: {
+    terms: "Terms & help",
+    privacy: "Privacy & storage",
     tagline: "Native Linux and Windows ports of PS5 games. Free and open source, under the GNU GPL v2.",
     project: "Project",
     community: "Community",

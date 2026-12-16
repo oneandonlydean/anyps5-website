@@ -8,7 +8,7 @@ const release = await getRelease();
 const APP = import.meta.env.DEV ? "/convert/app/index.html" : "/convert/app";
 ---
 
-<Base title="Converter" description="Convert a PS5 game you own into a native Linux or Windows program, right in your browser. Your files never leave your device.">
+<Base title="Converter" description="Convert a PS5 game you own into a native Linux or Windows program, right in your browser. Your game files stay on your device.">
   <section class="container head">
     <div>
       {release && <span class="eyebrow">{release.tag}</span>}
@@ -16,8 +16,8 @@ const APP = import.meta.env.DEV ? "/convert/app/index.html" : "/convert/app";
       <p class="lede">Choose your dump's folder or ZIP and pick Windows or Linux. Conversion runs on your device, and the result already includes the system libraries.</p>
     </div>
     <ul class="facts">
-      <li><b>Private</b>Nothing is uploaded. The relinker runs locally as WebAssembly.</li>
-      <li><b>Complete</b>The output has the executable, libraries and folder layout ready to run.</li>
+      <li><b>Private</b>Your game files stay on your device. <a href="/privacy#converter">How conversion works</a></li>
+      <li><b>Included</b>The output contains the executable, system libraries and app folders.</li>
       <li><b>Not sure what to drop?</b><a href="/docs/guide/dump">Prepare your dump</a> first.</li>
     </ul>
   </section>

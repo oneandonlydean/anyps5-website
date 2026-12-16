@@ -20,6 +20,8 @@ const strings: Strings = {
     skip: "Pular para o conteúdo",
   },
   footer: {
+    terms: "Termos e ajuda",
+    privacy: "Privacidade e armazenamento",
     tagline: "Ports nativos para Linux e Windows de executáveis de PS5. Gratuito e de código aberto, sob a GNU GPL v2.",
     project: "Projeto",
     community: "Comunidade",

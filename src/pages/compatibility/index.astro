@@ -364,9 +364,6 @@ const GPUS = ["AMD", "NVIDIA", "Intel", "Apple"];
     grid.classList.toggle("list", view === "list");
     press(views, "view", [view]);
     currentView = view;
-    try {
-      localStorage.setItem("compat-view", view);
-    } catch {}
   }
 
   function save(state: Record<string, string>) {
@@ -403,6 +400,9 @@ const GPUS = ["AMD", "NVIDIA", "Intel", "Apple"];
   views.forEach((b) =>
     b.addEventListener("click", () => {
       setView(b.dataset.view!);
+      try {
+        localStorage.setItem("compat-view", currentView);
+      } catch {}
       apply();
     }),
   );

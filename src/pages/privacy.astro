@@ -1,0 +1,180 @@
+---
+import Base from "../layouts/Base.astro";
+import { DISCORD_URL } from "../lib/site";
+
+const contact = import.meta.env.PUBLIC_PRIVACY_EMAIL?.trim();
+const sections = [
+  ["converter", "Game files"],
+  ["reports", "Public reports"],
+  ["storage", "Cookies & storage"],
+  ["analytics", "Analytics settings"],
+  ["services", "Other services"],
+  ["contact", "Questions & requests"],
+];
+---
+
+<Base title="Privacy & storage" description="See what stays on your device, what a run report makes public and how to clear saved preferences.">
+  <div class="container privacy">
+    <span class="eyebrow">AnyPS5 website</span>
+    <h1>Privacy &amp; storage</h1>
+    <p class="lede">Conversion happens on your device. Sharing a run report is a separate choice.</p>
+    <div class="layout">
+      <nav aria-label="On this page">
+        {sections.map(([id, label]) => <a href={`#${id}`}>{label}</a>)}
+      </nav>
+      <div class="content">
+        <section id="converter">
+          <h2>Game files</h2>
+          <p>
+            The <a href="/convert">converter</a> reads your selected folder, ZIPs and optional patch in your browser.
+            It does not send those files to AnyPS5. It downloads code and system libraries and can contact jsDelivr for ZIP support and GitHub to check the latest release.
+          </p>
+          <p>Only convert files you have permission to use. A successful conversion does not guarantee the game will run.</p>
+        </section>
+        <section id="reports">
+          <h2>Public reports</h2>
+          <p>
+            To <a href="/report">upload a report</a>, sign in with GitHub. The site saves your GitHub ID, username and avatar URL
+            to identify contributions and moderate uploads. It discards the GitHub access token after identifying you.
+          </p>
+          <p>
+            The site stores submitted reports and links them to your account. Maintainers can review submissions.
+            When a report is visible, anyone can read the full report, including system details and diagnostic messages.
+            Public data can include your GitHub username and ID, game, build, run time and performance results.
+          </p>
+          <p>
+            The site receives any frame-time file you include and publishes performance statistics.
+            A shared launch recipe can reveal command-line arguments and settings.
+            Anyone can download and replay an attached controller recording. Leave out optional files you want to keep private.
+          </p>
+          <p>
+            The account and report records have no built-in expiry date. Signing out leaves your reports in place. Public results can appear in the compatibility list and website repository.
+            Others may keep copies even after a report is hidden.
+          </p>
+        </section>
+        <section id="storage">
+          <h2>Cookies &amp; storage</h2>
+          <dl>
+            <dt>GitHub sign-in</dt>
+            <dd>The <code>login_state</code> cookie connects the sign-in request to your return from GitHub. It lasts up to 10 minutes.</dd>
+            <dt>Signed-in session</dt>
+            <dd>The <code>session</code> cookie keeps you signed in for up to 30 days. <a href="/report">Sign out on the report page</a> to end this session earlier.</dd>
+            <dt>Display preferences</dt>
+            <dd>Your browser can remember the theme, guide platform, compatibility view and converter language in local storage until cleared.</dd>
+            <dt>Page transitions</dt>
+            <dd>The site uses temporary storage in this tab to animate the selected game cover between pages.</dd>
+          </dl>
+          <div class="settings">
+            <div>
+              <strong>Reset display preferences</strong>
+              <p>Applies to this browser on your next page load. Keeps you signed in and leaves reports and game files alone.</p>
+            </div>
+            <button class="button" type="button" data-reset hidden>Reset preferences</button>
+            <noscript>Use your browser’s site data settings to clear local storage.</noscript>
+            <span role="status" data-status></span>
+          </div>
+        </section>
+        <section id="analytics">
+          <h2>Analytics settings</h2>
+          <p>
+            Optional Cloudflare Web Analytics measures page performance. Reports can include page addresses, referring pages, loading times and browser memory measurements.
+            The site only loads this script if you turn it on. It runs only on the homepage, downloads, progress, community and updates pages without query strings.
+          </p>
+          <p>When enabled, your choice stays in this browser until you switch it off or clear site data. Reload other open tabs to apply changes there. Hosting requests still reach Cloudflare.</p>
+          <div class="settings" data-analytics-settings hidden>
+            <strong data-choice role="status"></strong>
+            <button class="button" type="button" data-switch></button>
+          </div>
+          <noscript>Optional analytics stays off without JavaScript.</noscript>
+        </section>
+        <section id="services">
+          <h2>Other services</h2>
+          <p>
+            Cloudflare serves the site and hosts its account and report database. Site operators can use request logs to investigate problems and abuse.
+            The demo and production sites share account and report data. Each has its own browser preferences.
+          </p>
+          <p>
+            Some artwork loads from PlayStation servers. Like other web requests, these connections expose your IP address to the service receiving the request.
+            See <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare’s privacy policy</a> and <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub’s privacy statement</a>.
+          </p>
+        </section>
+        <section id="contact">
+          <h2>Questions &amp; requests</h2>
+          <p>
+            {contact ? (
+              <>For privacy requests, email <a href={`mailto:${contact}`}>{contact}</a>.</>
+            ) : (
+              <>Ask a maintainer in the <a href={DISCORD_URL}>AnyPS5 Discord</a> or the <a href="https://github.com/oneandonlydean/anyps5-website/issues">website issue tracker</a> for a private contact.</>
+            )} Keep personal information, logs and files out of public channels.
+          </p>
+          <p>Use your GitHub username and the public report link to identify a submission. You can ask what data is held, request a copy, or ask for correction or removal.</p>
+          <p>See <a href="/terms">terms, licenses, accessibility and security reporting</a>.</p>
+        </section>
+      </div>
+    </div>
+  </div>
+</Base>
+
+<script>
+  import { analyticsEnabled, analyticsKey } from "../lib/analytics";
+
+  const panel = document.querySelector<HTMLElement>("[data-analytics-settings]")!;
+  const choice = panel.querySelector<HTMLElement>("[data-choice]")!;
+  const toggle = panel.querySelector<HTMLButtonElement>("[data-switch]")!;
+  function showChoice() {
+    const optedIn = analyticsEnabled();
+    const enabled = Boolean(import.meta.env.PUBLIC_WEB_ANALYTICS_TOKEN) && optedIn;
+    choice.textContent = enabled ? "Analytics on" : "Analytics off";
+    toggle.textContent = optedIn ? "Turn off analytics" : "Turn on analytics";
+    toggle.hidden = !import.meta.env.PUBLIC_WEB_ANALYTICS_TOKEN && !optedIn;
+    if (toggle.hidden) choice.textContent = "Analytics off on this site";
+  }
+  showChoice();
+  panel.hidden = false;
+  window.addEventListener("pageshow", showChoice);
+  window.addEventListener("storage", showChoice);
+  toggle.addEventListener("click", () => {
+    try {
+      if (analyticsEnabled()) localStorage.removeItem(analyticsKey);
+      else localStorage.setItem(analyticsKey, "yes");
+      showChoice();
+    } catch {
+      choice.textContent = "Could not change analytics. Check your browser’s site data settings.";
+    }
+  });
+
+  const reset = document.querySelector<HTMLButtonElement>("[data-reset]")!;
+  const status = document.querySelector<HTMLElement>("[data-status]")!;
+  reset.hidden = false;
+  reset.addEventListener("click", () => {
+    try {
+      for (const key of ["theme", "platform", "compat-view", "anyps5.converter.locale"]) localStorage.removeItem(key);
+      status.textContent = "Preferences cleared. Reload to use the defaults.";
+    } catch {
+      status.textContent = "Could not clear preferences. Check your browser’s site data settings.";
+    }
+  });
+</script>
+
+<style>
+  .privacy { padding-top: clamp(36px, 6vw, 80px); }
+  .lede { max-width: 58ch; margin: 18px 0 0; color: var(--muted); font-size: 1.15rem; }
+  .layout { display: grid; grid-template-columns: 15rem minmax(0, 46rem); gap: clamp(32px, 6vw, 84px); align-items: start; margin-top: 42px; }
+  nav { display: grid; gap: 10px; padding-left: 18px; border-left: 2px solid var(--line-strong); position: sticky; top: 96px; }
+  nav a { color: var(--muted); text-decoration: none; }
+  nav a:hover, nav a:focus-visible { color: var(--accent); }
+  section { scroll-margin-top: 92px; overflow-wrap: anywhere; }
+  section + section { margin-top: 32px; padding-top: 32px; border-top: 1px solid var(--line); }
+  h2 { font-size: 1.65rem; }
+  p, dd { color: var(--muted); line-height: 1.7; margin: 12px 0 0; }
+  dt { font-weight: 600; margin-top: 18px; }
+  dd { margin-top: 4px; }
+  .settings { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; background: var(--surface); padding: 20px; border: 1px solid var(--line); border-radius: var(--radius); }
+  .settings div { flex: 1 1 18rem; }
+  .settings p { font-size: 0.9rem; margin-top: 4px; }
+  [role=status]:not(:empty) { width: 100%; }
+  @media (max-width: 760px) {
+    .layout { grid-template-columns: minmax(0, 1fr); margin-top: 28px; }
+    nav { position: static; display: flex; gap: 10px 18px; flex-wrap: wrap; font-size: 0.9rem; }
+  }
+</style>

@@ -42,6 +42,10 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
     </ul>
   </div>
 
+  <p class="sharing">
+    <strong>Visible reports are public.</strong> Anyone can read the full report with your GitHub username and download any controller recording you include.
+    Review the files for personal details before uploading. <a href="/privacy#reports">What gets shared?</a>
+  </p>
   <div class="account" data-account>
     <span class="muted">Checking whether you're signed in…</span>
   </div>
@@ -53,6 +57,10 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
       <span class="muted">or drop it here, with its aps5-bench-….json.gz, anyps5-recipe.json and anyps5-pad.txt</span>
     </label>
     <div class="preview" data-preview hidden></div>
+    <details data-review hidden>
+      <summary>Review the full report before uploading</summary>
+      <pre tabindex="0" aria-label="Contents of anyps5-report.json" dir="ltr"></pre>
+    </details>
     <div class="bench" data-bench hidden>
       <input type="file" accept=".gz,.json,application/gzip,application/json" id="bench-file" data-bench-file />
       <label for="bench-file">
@@ -129,6 +137,8 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
   const drop = root.querySelector<HTMLElement>("[data-drop]")!;
   const input = root.querySelector<HTMLInputElement>("[data-file]")!;
   const preview = root.querySelector<HTMLElement>("[data-preview]")!;
+  const review = root.querySelector<HTMLDetailsElement>("[data-review]")!;
+  const contents = review.querySelector("pre")!;
   const send = root.querySelector<HTMLButtonElement>("[data-send]")!;
   const result = root.querySelector<HTMLElement>("[data-result]")!;
   const pick = root.querySelector<HTMLElement>("[data-pick]")!;
@@ -243,11 +253,19 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
     if (pad) await chooseInput(pad);
   }
 
+  function resetReview() {
+    body = report = bench = null;
+    review.hidden = true;
+    review.open = false;
+    contents.textContent = "";
+    preview.replaceChildren();
+  }
+
   // A quick look in the browser first, so an obviously wrong file is caught before it is sent.
   async function choose(file: File | undefined) {
     result.replaceChildren();
     preview.hidden = send.hidden = reached.hidden = pick.hidden = pickName.hidden = benchBox.hidden = benchPreview.hidden = recipeBox.hidden = inputBox.hidden = true;
-    body = report = bench = null;
+    resetReview();
     benchInput.value = "";
     benchLabel.textContent = "Choose the frame-time file";
     clearRecipe();
@@ -262,6 +280,8 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
     }
     if (report?.format !== "anyps5-report") return result.append(el("p", "That isn't an AnyPS5 run report.", "bad"));
     body = text;
+    contents.textContent = text;
+    review.hidden = false;
     const titleId: string | null = report.game?.titleId ?? null;
     const stage = report.run?.stage && report.run.stage !== "unknown" ? report.run.stage : "an unknown stage";
     preview.replaceChildren(
@@ -486,7 +506,9 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
       if (typeof data.fps === "number") done.append(` Measured at ${data.fps.toFixed(1)} fps.`);
       result.append(done, link);
       preview.hidden = send.hidden = pick.hidden = pickName.hidden = reached.hidden = benchBox.hidden = recipeBox.hidden = inputBox.hidden = true;
+      resetReview();
       input.value = benchInput.value = "";
+      clearInput();
       clearRecipe();
       return;
     }
@@ -648,6 +670,30 @@ const meaning = (stage: StageName) => STAGES.find((s) => s.name === stage)!.mean
     display: flex;
     gap: 8px;
     align-items: center;
+  }
+  .sharing {
+    margin: 0;
+    padding: 12px 16px;
+    border-inline-start: 3px solid var(--accent);
+    background: var(--raised);
+    font-size: 0.92rem;
+  }
+  [data-review] {
+    min-width: 0;
+    font-size: 0.9rem;
+  }
+  [data-review] summary {
+    cursor: pointer;
+    color: var(--accent);
+  }
+  [data-review] pre {
+    max-height: 18rem;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    padding: 12px;
+    background: var(--bg);
+    font: 0.8rem/1.6 var(--mono);
   }
   .preview {
     display: grid;

@@ -120,6 +120,17 @@ const graph = [
       <slot />
     </main>
     <Footer />
+    <script>
+      import { analyticsEnabled, canMeasure } from "../lib/analytics";
+
+      const token = import.meta.env.PUBLIC_WEB_ANALYTICS_TOKEN;
+      if (token && canMeasure(location.pathname, location.search) && analyticsEnabled()) {
+        const beacon = document.createElement("script");
+        beacon.src = "https://static.cloudflareinsights.com/beacon.min.js";
+        beacon.dataset.cfBeacon = JSON.stringify({ token });
+        document.head.append(beacon);
+      }
+    </script>
     <div class="toast" role="status" aria-live="polite" data-toast></div>
     <script>
       // Dates from <LocalDate>, rewritten in the page's language (British date order for English, as the rest of the

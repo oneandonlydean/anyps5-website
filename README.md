@@ -122,11 +122,21 @@ anyps5.gg deploys itself from `main` (see above); a push to `main` is a release.
 |---|---|---|
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SGDB_API_KEY` | GitHub secrets | Deploying ("Edit Cloudflare Workers", plus "D1: Edit" to apply migrations); SteamGridDB art |
 | `SITE_URL` | GitHub variable | The live site's address |
+| `PUBLIC_PRIVACY_EMAIL` | Optional GitHub variable | Monitored public mailbox for privacy requests. If omitted, visitors are directed to ask for a private contact. |
+| `PUBLIC_WEB_ANALYTICS_TOKEN` | Optional GitHub variable | Public Cloudflare Web Analytics site token for manual setup. Leave empty to keep optional analytics off. Never use a Cloudflare API token here. |
 | `SITE_GITHUB_CLIENT_ID`, `SITE_GITHUB_CLIENT_SECRET` | Worker secrets | Sign-in (an OAuth app with the callback `https://<site>/auth/github/callback`) |
 | `SITE_DISPATCH_TOKEN` | Worker secret | Rebuilds after uploads and upstream changes by starting the Update site workflow (a fine-grained token with only "Actions: read and write" on this repository; it can't push code or read secrets) |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_BOT_TOKEN`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_TOKEN`, `TOKEN_KEY` | Worker secrets, production | The bot |
 
 `bash scripts/secrets.sh NAME...` sets production secrets without showing them, and keeps a copy in `~/.config/anyps5/production.env`.
+
+### Privacy settings
+
+Both public variables are baked into the site at build time. Set them in the shell for a demo build. Confirm the contact and review the text on `/privacy` and `/terms` before going live, including retention of account records, uploads and hosting logs.
+
+Use [manual Cloudflare Web Analytics setup](https://developers.cloudflare.com/web-analytics/faq/) and disable automatic injection. Static responses use `no-transform` in `public/_headers` to prevent automatic beacon insertion. This header also limits other edge transformations, so check compression and caching on staging. An independently injected beacon would bypass the site's settings.
+
+Verify in a fresh profile on staging. With no choice there should be no analytics script or RUM request. With a public site token configured, enable analytics at `/privacy#analytics`, visit `/community` and confirm a single script load. Check that `/report`, `/convert` and pages with query strings still skip it. Turn it off, reload and repeat the initial check. The demo shares production data, so use local fixtures for upload testing.
 
 ## Languages
 

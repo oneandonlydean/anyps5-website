@@ -139,6 +139,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           # The data was refreshed by the steps above.
           SKIP_SYNC: "1"
+          PUBLIC_WEB_ANALYTICS_TOKEN: ${{ vars.PUBLIC_WEB_ANALYTICS_TOKEN }}
+          PUBLIC_PRIVACY_EMAIL: ${{ vars.PUBLIC_PRIVACY_EMAIL }}
           SITE_URL: ${{ vars.SITE_URL || 'https://anyps5.gg' }}
         run: npm run deploy:production
 

@@ -1,0 +1,65 @@
+---
+import Base from "../layouts/Base.astro";
+import { REPO_URL, DISCORD_URL } from "../lib/site";
+
+const site = "https://github.com/oneandonlydean/anyps5-website";
+---
+
+<Base title="Terms & help" description="Using AnyPS5, sharing reports, finding licenses and reporting problems privately.">
+  <section class="container page-head">
+    <span class="eyebrow">AnyPS5 website</span>
+    <h1>Terms &amp; help</h1>
+    <p class="lede">Using the converter, sharing results and getting help.</p>
+  </section>
+  <div class="container">
+    <article class="prose">
+      <h2 id="use">Using AnyPS5</h2>
+      <p>
+        Use your own game files and only convert material you have permission to use.
+        The project does not supply games, firmware or keys. See the <a href="/docs/guide/requirements">setup requirements</a>.
+      </p>
+      <p>
+        A compatibility entry describes a particular run. Your build, hardware and game version can produce different results.
+        Keep your original files and a backup of your saves.
+      </p>
+      <h2 id="sharing">Sharing reports</h2>
+      <p>
+        Submit accurate results from your own runs. Only share material you can make public.
+        Keep private information, passwords, keys and game files out of submissions.
+        Maintainers can review or hide reports and block accounts that misuse the service.
+        Read <a href="/privacy#reports">what becomes public</a> before sending a report.
+      </p>
+      <h2 id="licenses">Licenses and ownership</h2>
+      <p>
+        The <a href={REPO_URL}>AnyPS5 software</a> is distributed under the <a href={REPO_URL + "/blob/main/LICENSE"}>GNU GPL v2</a>.
+        Check the license files in your release for notices covering included libraries.
+        The <a href={site}>website source</a> is maintained separately.
+      </p>
+      <p>
+        AnyPS5 is independent of Sony Interactive Entertainment. PlayStation and PS5 are Sony trademarks.
+        Game artwork belongs to its respective owners. For a correction or removal request, include the page address and identify the work. <a href="/privacy#contact">Ask for a private contact</a> before sending supporting documents.
+      </p>
+      <h2 id="accessibility">Accessibility</h2>
+      <p>
+        Use Tab to reach the skip link and move between controls. Use Enter to open the full report preview.
+        The site supports light and dark themes and reduces animations when your device requests reduced motion.
+        Browser support for saving large files varies. See <a href="/download">download options</a> if the browser converter cannot save your output.
+      </p>
+      <p>
+        Tell us about barriers in the <a href={site + "/issues"}>website issue tracker</a>.
+        Include the page, browser, what you tried and what happened. Public issues are visible to everyone.
+      </p>
+      <h2 id="security">Reporting a security problem</h2>
+      <p>
+        Check the <a href={site + "/security"}>website security page</a> or the <a href={REPO_URL + "/security"}>AnyPS5 security page</a> for private reporting options. If none is available, ask a maintainer on <a href={DISCORD_URL}>Discord</a> for a private channel.
+        Never post sensitive details, tokens or private files in a public issue or chat.
+      </p>
+    </article>
+  </div>
+</Base>
+
+<style>
+  .prose { overflow-wrap: anywhere; }
+  .prose h2:first-child { margin-top: 0; }
+  .prose h2 { scroll-margin-top: 92px; }
+</style>
